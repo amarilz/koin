@@ -1,4 +1,4 @@
-use super::{Console, Flow, FlowError, format_cents, parse_cents};
+use super::{Console, Flow, FlowError, format_cents, kind_label, parse_cents};
 use crate::{
     audio_services::{ollama, whisper},
     startup::AudioProcesses,
@@ -6,7 +6,7 @@ use crate::{
 use anyhow::Context;
 use chrono::{DateTime, Local, NaiveDate};
 use koin::{
-    Store,
+    CategoryType, Store,
     voice::{Extraction, Recording},
 };
 use std::io::{BufRead, Write};
@@ -194,25 +194,66 @@ fn review_movement(
     let Some(kind) = KINDS.get(kind).copied() else {
         return Ok(false);
     };
-    let account = required(console, "Account", suggestion.account_name.as_deref())?;
+    let accounts = store.accounts()?;
+    let required_accounts = if kind == "TRANSFER" { 2 } else { 1 };
+    if accounts.len() < required_accounts {
+        console.line(if required_accounts == 2 {
+            "Create at least two accounts before reviewing a transfer."
+        } else {
+            "Create an account before reviewing this transaction."
+        })?;
+        console.show_results()?;
+        return Ok(false);
+    }
+    let names = accounts
+        .iter()
+        .map(|account| account.name.as_str())
+        .collect::<Vec<_>>();
+    let account = select_existing(
+        console,
+        "Account",
+        &names,
+        suggestion.account_name.as_deref(),
+    )?;
     let (account_to, category) = if kind == "TRANSFER" {
-        (
-            Some(required(
-                console,
-                "Destination account",
-                suggestion.account_to.as_deref(),
-            )?),
-            None,
-        )
+        let destinations = names
+            .into_iter()
+            .filter(|name| *name != account)
+            .collect::<Vec<_>>();
+        let destination = select_existing(
+            console,
+            "Destination account",
+            &destinations,
+            suggestion.account_to.as_deref(),
+        )?;
+        (Some(destination), None)
     } else {
-        (
-            None,
-            Some(required(
-                console,
-                "Category",
-                suggestion.category_name.as_deref(),
-            )?),
-        )
+        let category_type = if kind == "INCOME" {
+            CategoryType::Income
+        } else {
+            CategoryType::Expense
+        };
+        let categories = store.categories()?;
+        let names = categories
+            .iter()
+            .filter(|category| category.kind == category_type)
+            .map(|category| category.name.as_str())
+            .collect::<Vec<_>>();
+        if names.is_empty() {
+            console.line(format_args!(
+                "Create a category of type {} before reviewing this transaction.",
+                kind_label(category_type)
+            ))?;
+            console.show_results()?;
+            return Ok(false);
+        }
+        let category = select_existing(
+            console,
+            "Category",
+            &names,
+            suggestion.category_name.as_deref(),
+        )?;
+        (None, Some(category))
     };
     let proposed_amount = suggestion
         .amount
@@ -269,18 +310,21 @@ fn review_movement(
     Ok(true)
 }
 
-fn required(
+fn select_existing(
     console: &mut Console<impl BufRead, impl Write>,
-    label: &str,
-    initial: Option<&str>,
+    title: &str,
+    choices: &[&str],
+    suggestion: Option<&str>,
 ) -> Flow<String> {
-    loop {
-        let value = input(console, label, initial)?;
-        if !value.is_empty() && value.chars().count() <= 100 {
-            return Ok(value);
-        }
-        console.line("Enter a name of 1 to 100 characters.")?;
-    }
+    let mut selected = choices
+        .iter()
+        .position(|choice| Some(*choice) == suggestion.map(str::trim))
+        .unwrap_or(0);
+    let choice = console.menu(title, choices, &mut selected)?;
+    choices
+        .get(choice)
+        .map(|name| (*name).to_owned())
+        .ok_or(FlowError::Cancel)
 }
 
 fn input(
