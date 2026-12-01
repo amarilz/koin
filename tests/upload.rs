@@ -243,15 +243,17 @@ fn configured_bearer_token_is_required_before_loading_an_upload() -> Result<()> 
     let path = dir.path().join("koin.db");
     Store::create_new(&path)?;
     let server = Server::start(&path, &[("KOIN_UPLOAD_TOKEN", "test-upload")])?;
-    assert_eq!(server.post().send()?.status(), StatusCode::UNAUTHORIZED);
+    // A streaming multipart sender can be closed by the HTTP client as
+    // soon as the server rejects the headers. Use bodyless requests to
+    // check authentication independently of that transport race.
+    for request in [server.post(), server.post().bearer_auth("wrong")] {
+        let response = request.send()?;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()["www-authenticate"], "Bearer");
+    }
     assert_eq!(
-        server
-            .post()
-            .bearer_auth("wrong")
-            .multipart(wav()?)
-            .send()?
-            .status(),
-        StatusCode::UNAUTHORIZED
+        server.post().bearer_auth("test-upload").send()?.status(),
+        StatusCode::BAD_REQUEST
     );
     assert_eq!(counts(&Connection::open(&path)?)?, (0, 0));
     id(server

@@ -181,9 +181,9 @@ fn audio_review_can_edit_confirm_and_discard() -> Result<()> {
         koin_with_database(&path),
         concat!(
             "6\n",
-            "2\n1\n2\n",
-            "1\n2\n2\n1\n6,25\n\nPranzo con Luca\n1\n",
-            "2\n1\n3\n1\n",
+            "2\n1\n1\n/transcript\n",
+            "2\n2\n1\n6,25\n\nPranzo con Luca\n1\n",
+            "2\n1\n2\n1\n",
             "0\n0\n",
         ),
     )?;
@@ -495,5 +495,54 @@ fn set_current_balance_adjusts_opening_balance_without_changing_history() -> Res
     assert_eq!(reopened.recent_entries(10)?, history);
     assert!(store.reconcile_account_balance(bank, i64::MAX).is_err());
     assert_eq!(store.account_balance(bank)?, -350);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn review_plays_the_original_audio_and_leaves_the_recording_available() -> Result<()> {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("playback.db");
+    let store = Store::create_new(&path)?;
+    store.create_account("Bank", "EUR", 0)?;
+    store.create_category("Food", koin::CategoryType::Expense)?;
+    let audio = b"\x00original recording\xff";
+    let id = store.add_recording(audio, "audio/webm", 1000)?;
+    rusqlite::Connection::open(&path)?.execute(
+        "UPDATE voice_recordings SET transcription = 'Transcript' WHERE id = ?1",
+        [id],
+    )?;
+
+    let player = temp.path().join("ffplay");
+    fs::write(
+        &player,
+        "#!/bin/sh\nfor audio do :; done\nprintf '%s' \"$audio\" > \"$PLAYBACK_PATH\"\n/bin/cat \"$audio\" > \"$PLAYBACK_BYTES\"\n",
+    )?;
+    fs::set_permissions(&player, fs::Permissions::from_mode(0o755))?;
+    let played_path = temp.path().join("played-path");
+    let played_bytes = temp.path().join("played-bytes");
+    let mut command = koin_with_database(&path);
+    command
+        .env("PATH", temp.path())
+        .env("PLAYBACK_PATH", &played_path)
+        .env("PLAYBACK_BYTES", &played_bytes);
+    let output = run(
+        command,
+        "6\n2\n1\n1\n2\n/transcript\n1\n1\n/play\n/cancel\n0\n0\n0\n",
+    )?;
+    assert!(output.contains("Enter /transcript or /play at any review prompt."));
+    assert_eq!(output.matches("Transcript").count(), 3);
+    assert!(output.contains("Playing recording"));
+    assert_eq!(fs::read(played_bytes)?, audio);
+    let temporary_audio = std::path::PathBuf::from(fs::read_to_string(played_path)?);
+    assert_eq!(
+        temporary_audio.extension().and_then(|word| word.to_str()),
+        Some("webm")
+    );
+    assert!(!temporary_audio.exists());
+    assert_eq!(store.review_audio(id)?.0, audio);
+    assert!(store.recent_entries(10)?.is_empty());
     Ok(())
 }

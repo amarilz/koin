@@ -33,20 +33,7 @@ impl Transcriber for Whisper {
         struct Transcript {
             text: String,
         }
-        let media_type = mime_type
-            .split(';')
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase();
-        let extension = match media_type.as_str() {
-            "audio/webm" => "webm",
-            "audio/mp4" => "mp4",
-            "audio/mpeg" => "mp3",
-            "audio/wav" | "audio/x-wav" => "wav",
-            "audio/ogg" => "ogg",
-            _ => "audio",
-        };
+        let extension = super::recording_extension(mime_type);
         let part = multipart::Part::bytes(audio.to_vec())
             .file_name(format!("recording.{extension}"))
             .mime_str(mime_type)?;
