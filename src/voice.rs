@@ -291,6 +291,23 @@ fn delete_reviewable(connection: &rusqlite::Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+pub fn recording_extension(mime_type: &str) -> &'static str {
+    let media_type = mime_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    match media_type.as_str() {
+        "audio/webm" => "webm",
+        "audio/mp4" => "mp4",
+        "audio/mpeg" => "mp3",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "audio/ogg" => "ogg",
+        _ => "audio",
+    }
+}
+
 pub const MAX_RECORDING_SIZE: usize = 25 << 20;
 
 #[derive(Debug, PartialEq, Eq)]

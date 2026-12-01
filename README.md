@@ -24,7 +24,9 @@ Whisper transcribes the recording and Ollama suggests a transaction. Choose
 **Audio → Record from microphone** to record locally, or send audio from
 Android on the same network to `http://COMPUTER_IP:8080/forms/recordings`.
 Use `GET /health` to check the connection and **Audio → Review recordings**
-to review and confirm the result.
+to review and confirm the result. During review, press **Tab** to focus **Play audio** and **Enter** to play
+the original recording. The transcript stays visible. Playback uses `ffplay` (included with FFmpeg), with
+`afplay` as a fallback on macOS.
 
 For local transcription, have Docker Compose, the
 `whisper-transcription-service:1.0.0` image, and the Whisper model

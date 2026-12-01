@@ -132,34 +132,42 @@ fn review_recordings(
 fn review(console: &mut Console<impl BufRead, impl Write>, store: &mut Store, id: i64) -> Flow<()> {
     let recording = store.recording_for_review(id)?;
     let title = format!("Recording #{id}");
-    let entries = [
-        "Review and confirm transaction",
-        "Read transcript",
-        "Discard recording",
-    ];
+    let entries = ["Review and confirm transaction", "Discard recording"];
     let mut selected = 0;
     loop {
         console.section(&title);
         match console.menu(&title, &entries, &mut selected)? {
-            0 => match review_movement(console, store, &recording) {
-                Ok(true) => return Ok(()),
-                Ok(false) | Err(FlowError::Cancel) => continue,
-                Err(FlowError::Exit) => return Err(FlowError::Exit),
-                Err(FlowError::Failure(error)) => {
-                    console.line(format_args!("Error: {error:#}"))?;
-                    console.show_results()?;
+            0 => {
+                let (audio, mime) = store
+                    .review_audio(id)
+                    .context("Could not load original audio")?;
+                let transcript = if recording.transcription.trim().is_empty() {
+                    "Empty transcript.".to_owned()
+                } else {
+                    recording.transcription.clone()
+                };
+                if console.screen.is_none() {
+                    console.line(&transcript)?;
+                    console.line("Enter /transcript or /play at any review prompt.")?;
                 }
-            },
-            1 => {
-                for line in recording.transcription.lines() {
-                    console.line(line)?;
+                console.set_review_media(Some(std::rc::Rc::new(super::ReviewMedia {
+                    transcript,
+                    audio,
+                    mime,
+                })));
+                let result = review_movement(console, store, &recording);
+                console.set_review_media(None);
+                match result {
+                    Ok(true) => return Ok(()),
+                    Ok(false) | Err(FlowError::Cancel) => continue,
+                    Err(FlowError::Exit) => return Err(FlowError::Exit),
+                    Err(FlowError::Failure(error)) => {
+                        console.line(format_args!("Error: {error:#}"))?;
+                        console.show_results()?;
+                    }
                 }
-                if recording.transcription.is_empty() {
-                    console.line("Empty transcript.")?;
-                }
-                console.show_results()?;
             }
-            2 => match console.select("Discard this recording?", &["Discard"]) {
+            1 => match console.select("Discard this recording?", &["Discard"]) {
                 Ok(_) => {
                     store.discard_recording(id)?;
                     console.line("Recording discarded.")?;

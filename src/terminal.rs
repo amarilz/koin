@@ -1,6 +1,7 @@
 mod audio;
 mod history;
 mod microphone;
+mod playback;
 mod reports;
 mod screen;
 
@@ -12,6 +13,7 @@ use std::{
     collections::BTreeMap,
     fmt::Display,
     io::{self, BufRead, Write},
+    rc::Rc,
 };
 
 pub enum FlowError {
@@ -34,10 +36,17 @@ impl From<io::Error> for FlowError {
 
 pub type Flow<T> = std::result::Result<T, FlowError>;
 
+struct ReviewMedia {
+    transcript: String,
+    audio: Vec<u8>,
+    mime: String,
+}
+
 pub struct Console<R, W> {
     input: R,
     output: W,
     screen: Option<screen::Screen>,
+    review: Option<Rc<ReviewMedia>>,
 }
 
 impl<R: BufRead, W: Write> Console<R, W> {
@@ -46,6 +55,7 @@ impl<R: BufRead, W: Write> Console<R, W> {
             input,
             output,
             screen: None,
+            review: None,
         }
     }
 
@@ -66,17 +76,37 @@ impl<R: BufRead, W: Write> Console<R, W> {
         if let Some(screen) = &mut self.screen {
             return screen.prompt(&label.to_string(), "");
         }
-        write!(self.output, "{label}: ")?;
-        self.output.flush()?;
-        let mut line = String::new();
-        if self.input.read_line(&mut line)? == 0 {
-            return Err(FlowError::Exit);
+        loop {
+            write!(self.output, "{label}: ")?;
+            self.output.flush()?;
+            let mut line = String::new();
+            if self.input.read_line(&mut line)? == 0 {
+                return Err(FlowError::Exit);
+            }
+            let trimmed = line.trim();
+            match (trimmed, self.review.clone()) {
+                ("/transcript", Some(media)) => self.line(&media.transcript)?,
+                ("/play", Some(media)) => {
+                    self.line("Playing recording…")?;
+                    self.output.flush()?;
+                    if let Err(FlowError::Failure(error)) =
+                        playback::play(&media.audio, &media.mime, |child| Ok(child.wait()?))
+                    {
+                        self.line(format_args!("Error: {error:#}"))?;
+                    }
+                }
+                ("/cancel" | "/annulla", _) => return Err(FlowError::Cancel),
+                _ => return Ok(trimmed.to_owned()),
+            }
         }
-        let trimmed = line.trim();
-        if matches!(trimmed, "/cancel" | "/annulla") {
-            return Err(FlowError::Cancel);
+    }
+
+    fn set_review_media(&mut self, media: Option<Rc<ReviewMedia>>) {
+        if let Some(screen) = &mut self.screen {
+            screen.set_review_media(media);
+        } else {
+            self.review = media;
         }
-        Ok(trimmed.to_owned())
     }
 
     fn field<T>(

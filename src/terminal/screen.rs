@@ -1,4 +1,4 @@
-use super::{Flow, FlowError, microphone::Microphone};
+use super::{Flow, FlowError, ReviewMedia, microphone::Microphone, playback};
 use crate::startup::OllamaLogs;
 use crossterm::{
     cursor::Show,
@@ -19,6 +19,7 @@ use ratatui::{
 };
 use std::{
     io::{self, Stdout},
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -26,6 +27,8 @@ pub(super) struct Screen {
     terminal: Terminal<CrosstermBackend<Stdout>>,
     pub(super) title: String,
     pub(super) lines: Vec<String>,
+    review: Option<Rc<ReviewMedia>>,
+    review_play_focused: bool,
 }
 
 impl Screen {
@@ -36,6 +39,8 @@ impl Screen {
             terminal,
             title: String::from("Koin"),
             lines: Vec::new(),
+            review: None,
+            review_play_focused: false,
         };
         execute!(
             screen.terminal.backend_mut(),
@@ -72,7 +77,13 @@ impl Screen {
                     (true, true, _) => "↑/↓ Actions   Enter Open   ← Back to list   Esc",
                     (false, _, _) => "↑/↓ Move   Enter Select   Esc Back",
                 };
-                let rect = layout(frame, title, keys);
+                let rect = review_layout(
+                    frame,
+                    title,
+                    keys,
+                    self.review.as_deref(),
+                    self.review_play_focused,
+                );
                 let rect = if let Some(logs) = logs {
                     let [navigation, log_area] = Layout::horizontal([
                         Constraint::Percentage(38),
@@ -129,7 +140,7 @@ impl Screen {
                 }
                 checked_event(event::read()?)?
             } else {
-                Some(next_input()?)
+                self.next_review_input()?
             };
             let Some(Event::Key(key)) = event else {
                 continue;
@@ -187,7 +198,13 @@ impl Screen {
         let mut replace_on_type = !input.is_empty();
         loop {
             self.terminal.draw(|frame| {
-                let rect = layout(frame, &self.title, "Enter Continue   Esc Cancel");
+                let rect = review_layout(
+                    frame,
+                    &self.title,
+                    "Enter Continue   Esc Cancel",
+                    self.review.as_deref(),
+                    self.review_play_focused,
+                );
                 let content = with_messages(frame, rect, &self.lines);
                 let [label_area, input_area] =
                     Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(content);
@@ -218,7 +235,10 @@ impl Screen {
                     input_area,
                 );
             })?;
-            match next_input()? {
+            let Some(event) = self.next_review_input()? else {
+                continue;
+            };
+            match event {
                 Event::Key(KeyEvent {
                     code: KeyCode::Enter,
                     ..
@@ -308,6 +328,55 @@ impl Screen {
             frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), area);
         })?;
         Ok(())
+    }
+
+    pub(super) fn set_review_media(&mut self, media: Option<Rc<ReviewMedia>>) {
+        self.review = media;
+        self.review_play_focused = false;
+    }
+
+    fn next_review_input(&mut self) -> Flow<Option<Event>> {
+        let event = next_input()?;
+        let (Event::Key(key), Some(media)) = (&event, self.review.clone()) else {
+            return Ok(Some(event));
+        };
+        match key.code {
+            KeyCode::Tab | KeyCode::BackTab => self.review_play_focused = !self.review_play_focused,
+            KeyCode::Esc if self.review_play_focused => self.review_play_focused = false,
+            KeyCode::Enter if self.review_play_focused => {
+                self.review_play_focused = false;
+                match playback::play(&media.audio, &media.mime, |child| {
+                    self.wait_for_playback(child)
+                }) {
+                    Ok(()) | Err(FlowError::Cancel) => {}
+                    Err(FlowError::Failure(error)) => {
+                        self.lines.push(format!("Playback error: {error:#}"))
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            _ if self.review_play_focused => {}
+            _ => return Ok(Some(event)),
+        }
+        Ok(None)
+    }
+
+    pub(super) fn wait_for_playback(
+        &mut self,
+        child: &mut std::process::Child,
+    ) -> Flow<std::process::ExitStatus> {
+        loop {
+            self.activity("Original audio", "Playing recording…", "Esc Stop playback")?;
+            if let Some(status) = child.try_wait()? {
+                return Ok(status);
+            }
+            if event::poll(Duration::from_millis(100))?
+                && let Some(Event::Key(key)) = checked_event(event::read()?)?
+                && key.code == KeyCode::Esc
+            {
+                return Err(FlowError::Cancel);
+            }
+        }
     }
 
     pub(super) fn record(&mut self) -> Flow<(Vec<u8>, i64)> {
@@ -545,6 +614,55 @@ fn render_logs(
         .collect();
     frame.render_widget(Paragraph::new(text).scroll((0, horizontal)), inner);
     lines.len() - end
+}
+
+fn review_layout(
+    frame: &mut Frame<'_>,
+    title: &str,
+    keys: &str,
+    review: Option<&ReviewMedia>,
+    play_focused: bool,
+) -> Rect {
+    let area = layout(frame, title, keys);
+    let Some(review) = review else { return area };
+    let [form, transcript] = if area.width >= 72 {
+        Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(area)
+    } else {
+        Layout::vertical([Constraint::Percentage(64), Constraint::Percentage(36)]).areas(area)
+    };
+    let block = Block::default().borders(Borders::ALL).title(" Transcript ");
+    let inner = block.inner(transcript);
+    frame.render_widget(block, transcript);
+    let [button, hint, text] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+    let play_style = if play_focused {
+        Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::REVERSED | Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::Cyan)
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled("[ Play audio ]", play_style)),
+        button,
+    );
+    let instructions = if play_focused {
+        "Enter Play  ·  Tab / Esc Form"
+    } else {
+        "Tab Focus Play audio"
+    };
+    frame.render_widget(Paragraph::new(instructions), hint);
+    let lines: Vec<_> = review
+        .transcript
+        .lines()
+        .map(|line| Line::from(visible(line)))
+        .collect();
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), text);
+    form
 }
 
 fn layout(frame: &mut Frame<'_>, title: &str, footer: &str) -> Rect {
