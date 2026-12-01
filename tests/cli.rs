@@ -52,6 +52,7 @@ fn menus_record_income_expenses_and_transfers() -> Result<()> {
         ),
     )?;
     let main_menu = output.split("\nAccounts and balances\n").next().unwrap();
+    assert!(main_menu.contains(concat!("Koin ", env!("CARGO_PKG_VERSION"))));
     for nested in [
         "Create account",
         "Create category",

@@ -211,17 +211,18 @@ pub fn run(
     if console.screen.is_none() {
         console.line("Enter /cancel to cancel a form and return to the menu.")?;
     }
+    let title = concat!("Koin ", env!("CARGO_PKG_VERSION"));
     let mut selected = 0;
     loop {
         let selection = match &mut console.screen {
             Some(screen) => screen.menu(
-                "Koin",
+                title,
                 &ACTIONS.map(str::to_owned),
                 &mut selected,
                 &[],
                 Some(&audio_processes.logs),
             ),
-            None => console.menu("Koin", &ACTIONS, &mut selected),
+            None => console.menu(title, &ACTIONS, &mut selected),
         };
         let choice = match selection {
             Ok(choice) if choice < ACTIONS.len() => choice,
