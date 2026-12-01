@@ -150,9 +150,9 @@ fn audio_review_can_edit_confirm_and_discard() -> Result<()> {
             _categories: &[Category],
         ) -> Result<Extraction> {
             Ok(Extraction {
-                account_name: Some("Banca".into()),
+                account_name: None,
                 category_type: Some("EXPENSE".into()),
-                category_name: Some("Pranzo".into()),
+                category_name: Some("Unrecognized category".into()),
                 amount: Some(5.0),
                 occurred_at: Some("2026-11-20".into()),
                 description: Some("Pausa pranzo".into()),
@@ -164,7 +164,9 @@ fn audio_review_can_edit_confirm_and_discard() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("audio.sqlite3");
     let store = Store::create_new(&path)?;
+    store.create_account("Cash", "EUR", 2_000)?;
     let bank = store.create_account("Banca", "EUR", 10_000)?;
+    store.create_category("Salary", CategoryType::Income)?;
     store.create_category("Pranzo", CategoryType::Expense)?;
     let discarded = store.add_recording(b"wav", "audio/wav", 1000)?;
     let confirmed = store.add_recording(b"wav", "audio/wav", 2000)?;
@@ -179,12 +181,16 @@ fn audio_review_can_edit_confirm_and_discard() -> Result<()> {
         concat!(
             "6\n",
             "2\n1\n2\n",
-            "1\n2\n\n\n6,25\n\nPranzo con Luca\n1\n",
+            "1\n2\n2\n1\n6,25\n\nPranzo con Luca\n1\n",
             "2\n1\n3\n1\n",
             "0\n0\n",
         ),
     )?;
     assert!(output.contains("Ho speso cinque euro per il pranzo."));
+    assert!(output.contains("\nAccount\n1. Cash\n2. Banca\n"));
+    assert!(output.contains("\nCategory\n1. Pranzo\n"));
+    assert!(!output.contains("Unrecognized category"));
+    assert_eq!(store.categories()?.len(), 2);
     assert!(output.contains("Transaction recorded"));
     assert!(output.contains("Recording discarded"));
     assert!(store.recording_for_review(confirmed).is_err());
