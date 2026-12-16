@@ -98,10 +98,16 @@ fn run() -> Result<()> {
         }
     }
     if interactive {
-        console.line(format_args!(
-            "Android upload receiver listening on port {}.",
-            receiver.address.port()
-        ))?;
+        if let Some(address) = upload::android_receiver_address(receiver.address) {
+            console.line(format_args!(
+                "Android upload receiver listening on http://{address}"
+            ))?;
+        } else {
+            console.line(format_args!(
+                "Android upload receiver listening on port {} (local IP unavailable).",
+                receiver.address.port()
+            ))?;
+        }
     } else {
         console.line(format_args!(
             "Audio upload receiver listening on http://{}",
