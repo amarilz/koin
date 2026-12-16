@@ -20,7 +20,7 @@ use std::{
     env,
     ffi::OsString,
     fs,
-    net::{IpAddr, SocketAddr, TcpListener},
+    net::{IpAddr, SocketAddr, TcpListener, UdpSocket},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -192,6 +192,23 @@ fn processing_worker(database: Arc<Path>, log_errors: bool) -> Result<SyncSender
             }
         })?;
     Ok(wake)
+}
+
+pub fn android_receiver_address(bound: SocketAddr) -> Option<SocketAddr> {
+    if !bound.ip().is_unspecified() {
+        return Some(bound);
+    }
+
+    // UDP connect selects the outgoing interface without sending a packet.
+    let route_probe = if bound.is_ipv4() {
+        "192.0.2.1:9"
+    } else {
+        "[2001:db8::1]:9"
+    };
+    let socket = UdpSocket::bind(SocketAddr::new(bound.ip(), 0)).ok()?;
+    socket.connect(route_probe).ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (local_peer(ip) && !ip.is_loopback()).then(|| SocketAddr::new(ip, bound.port()))
 }
 
 fn local_peer(ip: IpAddr) -> bool {
