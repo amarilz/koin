@@ -8,9 +8,7 @@ out/
 *.so
 *.dylib
 
-# eitor/IDE
-# .idea/
-# .vscode/
+# Editor and IDE
 .idea/
 .vscode/
 *.swp
@@ -23,3 +21,23 @@ out/
 
 # Rust build output
 /target/
+
+# iOS / Xcode
+xcuserdata/
+*.xcuserstate
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+timeline.xctimeline
+playground.xcworkspace
+.build/
+.swiftpm/
+DerivedData/
+/ios/build/
+/ios/Carthage/Build/
+/ios/fastlane/report.xml
+/ios/fastlane/Preview.html
+/ios/fastlane/screenshots/**/*.png
+/ios/fastlane/test_output
+/ios/.env.*
