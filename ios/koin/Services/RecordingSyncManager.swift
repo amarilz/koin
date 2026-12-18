@@ -21,11 +21,11 @@ final class RecordingSyncManager: ObservableObject {
     ) async -> String {
 
         guard !isSyncing else {
-            return "Sincronizzazione già in corso."
+            return "Synchronization is already in progress."
         }
 
         guard !recordings.isEmpty else {
-            return "Nessuna registrazione da inviare."
+            return "No recordings to upload."
         }
 
         isSyncing = true
@@ -54,19 +54,23 @@ final class RecordingSyncManager: ObservableObject {
 
             } catch {
                 return """
-                Sincronizzazione interrotta.
+                Synchronization interrupted.
 
-                Inviate: \(completed) di \(total).
+                Uploaded: \(completed) of \(total).
 
-                Errore: \(error.localizedDescription)
+                Error: \(error.localizedDescription)
                 """
             }
         }
 
-        return """
-        Sincronizzazione completata.
+        let recordingCount = completed == 1
+            ? "1 recording"
+            : "\(completed) recordings"
 
-        \(completed) registrazioni inviate ed eliminate dal dispositivo.
+        return """
+        Synchronization complete.
+
+        \(recordingCount) uploaded and deleted from this device.
         """
     }
 }

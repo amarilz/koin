@@ -21,7 +21,7 @@ struct SettingsView: View {
         Form {
             Section {
                 TextField(
-                    "Indirizzo IP",
+                    "IP address",
                     text: $editedHost
                 )
                 .keyboardType(.numbersAndPunctuation)
@@ -35,8 +35,8 @@ struct SettingsView: View {
                 Text("Backend")
             } footer: {
                 Text(
-                    "Inserisci soltanto l'indirizzo IP. " +
-                    "La connessione utilizza HTTP sulla porta 8080."
+                    "Enter only the IP address. " +
+                    "The connection uses HTTP on port 8080."
                 )
             }
 
@@ -55,8 +55,8 @@ struct SettingsView: View {
 
                         Text(
                             isChecking
-                                ? "Verifica in corso..."
-                                : "Verifica connessione"
+                                ? "Checking connection..."
+                                : "Check connection"
                         )
                     }
                     .frame(maxWidth: .infinity)
@@ -67,7 +67,7 @@ struct SettingsView: View {
                     switch connectionResult {
                     case .success:
                         Label(
-                            "Backend raggiungibile",
+                            "Backend reachable",
                             systemImage: "checkmark.circle.fill"
                         )
                         .foregroundStyle(.green)
@@ -85,21 +85,21 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text(
-                    "La verifica controlla che il server HTTP " +
-                    "risponda all'indirizzo indicato."
+                    "This checks whether the HTTP server responds " +
+                    "at the specified address."
                 )
             }
             Section {
-                LabeledContent("Versione", value: appVersion)
+                LabeledContent("Version", value: appVersion)
             } header: {
-                Text("Informazioni")
+                Text("About")
             }
         }
-        .navigationTitle("Impostazioni")
+        .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Salva") {
+                Button("Save") {
                     save()
                 }
                 .disabled(isChecking)
@@ -109,14 +109,14 @@ struct SettingsView: View {
             editedHost = savedHost
         }
         .alert(
-            "Indirizzo non valido",
+            "Invalid address",
             isPresented: $showInvalidHost
         ) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(
-                "Inserisci un indirizzo IP valido, " +
-                "senza http:// e senza porta."
+                "Enter a valid IP address " +
+                "without http:// or a port."
             )
         }
     }
@@ -145,7 +145,7 @@ struct SettingsView: View {
             for: editedHost
         ) else {
             connectionResult = .failure(
-                "Indirizzo IP non valido."
+                "Invalid IP address."
             )
             return
         }
@@ -173,7 +173,7 @@ struct SettingsView: View {
 
             guard let httpResponse = response as? HTTPURLResponse else {
                 connectionResult = .failure(
-                    "Risposta non valida dal server."
+                    "Invalid response from the server."
                 )
                 return
             }
@@ -182,13 +182,13 @@ struct SettingsView: View {
                 connectionResult = .success
             } else {
                 connectionResult = .failure(
-                    "Il server ha risposto con HTTP " +
+                    "The server responded with HTTP " +
                     "\(httpResponse.statusCode)."
                 )
             }
         } catch {
             connectionResult = .failure(
-                "Connessione non riuscita: " +
+                "Connection failed: " +
                 error.localizedDescription
             )
         }

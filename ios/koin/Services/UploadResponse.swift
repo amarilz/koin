@@ -12,11 +12,11 @@ enum UploadError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidResponse:
-            return "Risposta non valida dal backend."
+            return "Invalid response from the backend."
         case .serverError(let status, let message):
-            return "Errore HTTP \(status): \(message)"
+            return "HTTP error \(status): \(message)"
         case .fileTooLarge:
-            return "La registrazione supera il limite di 25 MB."
+            return "The recording exceeds the 25 MB limit."
         }
     }
 }
@@ -91,7 +91,7 @@ struct RecordingUploadService {
             let message = String(
                 data: data,
                 encoding: .utf8
-            ) ?? "Errore sconosciuto"
+            ) ?? "Unknown error"
 
             throw UploadError.serverError(
                 httpResponse.statusCode,

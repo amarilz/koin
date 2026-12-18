@@ -5,19 +5,19 @@ struct RecordingGuideView: View {
     @State private var showExamples = false
 
     private let reminders: [(String, String)] = [
-        ("arrow.left.arrow.right", "Tipo operazione"),
+        ("arrow.left.arrow.right", "Transaction type"),
         ("wallet.bifold", "Account"),
-        ("tag", "Categoria"),
-        ("eurosign.circle", "Importo"),
-        ("calendar", "Data"),
-        ("text.alignleft", "Descrizione")
+        ("tag", "Category"),
+        ("eurosign.circle", "Amount"),
+        ("calendar", "Date"),
+        ("text.alignleft", "Description")
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
 
             Label(
-                "Cosa dire nell'audio",
+                "What to include in your recording",
                 systemImage: "lightbulb"
             )
             .font(.subheadline.weight(.semibold))
@@ -42,7 +42,7 @@ struct RecordingGuideView: View {
             }
 
             Text(
-                "Parla in modo naturale, specificando i dettagli importanti."
+                "Speak naturally in Italian, including the important details."
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -55,7 +55,7 @@ struct RecordingGuideView: View {
                 }
             } label: {
                 HStack {
-                    Text("Esempi di registrazione")
+                    Text("Italian recording examples")
                         .font(.subheadline.weight(.medium))
 
                     Spacer()
@@ -74,7 +74,7 @@ struct RecordingGuideView: View {
                 VStack(alignment: .leading, spacing: 12) {
 
                     example(
-                        title: "Spesa",
+                        title: "Expense",
                         text: """
                         Spesa di 12 euro e 50 al supermercato, \
                         categoria alimentari, pagata con account \
@@ -83,7 +83,7 @@ struct RecordingGuideView: View {
                     )
 
                     example(
-                        title: "Trasferimento",
+                        title: "Transfer",
                         text: """
                         Trasferimento di 100 euro oggi \
                         dall'account Conto corrente \

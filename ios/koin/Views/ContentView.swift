@@ -21,10 +21,10 @@ struct ContentView: View {
             Group {
                 if store.recordings.isEmpty {
                     ContentUnavailableView(
-                        "Nessuna registrazione",
+                        "No recordings",
                         systemImage: "waveform",
                         description: Text(
-                            "Premi il pulsante in basso per registrare."
+                            "Tap the button below to record."
                         )
                     )
                 } else {
@@ -39,12 +39,12 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "gearshape")
                     }
-                    .accessibilityLabel("Impostazioni")
+                    .accessibilityLabel("Settings")
                     .disabled(syncManager.isSyncing)
                 }
             }
             .alert(
-                "Sincronizzazione",
+                "Synchronization",
                 isPresented: $showSyncResult
             ) {
                 Button("OK", role: .cancel) {}
@@ -59,7 +59,7 @@ struct ContentView: View {
                 await loadRecordings()
             }
             .confirmationDialog(
-                "Eliminare questa registrazione?",
+                "Delete this recording?",
                 isPresented: Binding(
                     get: { recordingToDelete != nil },
                     set: {
@@ -71,20 +71,20 @@ struct ContentView: View {
                 titleVisibility: .visible
             ) {
                 Button(
-                    "Elimina registrazione",
+                    "Delete recording",
                     role: .destructive
                 ) {
                     deleteSelectedRecording()
                 }
 
-                Button("Annulla", role: .cancel) {
+                Button("Cancel", role: .cancel) {
                     recordingToDelete = nil
                 }
             } message: {
-                Text("Questa operazione è irreversibile.")
+                Text("This action cannot be undone.")
             }
             .alert(
-                "Errore",
+                "Error",
                 isPresented: Binding(
                     get: { audio.errorMessage != nil },
                     set: {
@@ -119,7 +119,11 @@ struct ContentView: View {
                     )
                 }
             } header: {
-                Text("\(store.recordings.count) registrazioni")
+                Text(
+                    store.recordings.count == 1
+                        ? "1 recording"
+                        : "\(store.recordings.count) recordings"
+                )
             }
         }
         .listStyle(.plain)
@@ -145,8 +149,8 @@ struct ContentView: View {
                 } label: {
                     Label(
                         audio.isRecording
-                            ? "Ferma"
-                            : "Registra",
+                            ? "Stop"
+                            : "Record",
                         systemImage: audio.isRecording
                             ? "stop.fill"
                             : "mic.fill"
@@ -177,7 +181,7 @@ struct ContentView: View {
                             )
                         } else {
                             Image(systemName: "icloud.and.arrow.up")
-                            Text("Invia tutti")
+                            Text("Upload all")
                         }
                     }
                     .font(.headline)
@@ -213,7 +217,7 @@ struct ContentView: View {
         isStartingRecording = true
         defer { isStartingRecording = false }
 
-        let filename = "Registrazione_\(UUID().uuidString).m4a"
+        let filename = "Recording_\(UUID().uuidString).m4a"
 
         let url = store.documentsDirectory
             .appendingPathComponent(filename)

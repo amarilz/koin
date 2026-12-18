@@ -27,7 +27,7 @@ final class AudioRecorder: NSObject, ObservableObject {
             .requestRecordPermission()
 
         guard permission else {
-            errorMessage = "Accesso al microfono negato."
+            errorMessage = "Microphone access denied."
             return false
         }
 
@@ -58,7 +58,7 @@ final class AudioRecorder: NSObject, ObservableObject {
             )
 
             guard newRecorder.record() else {
-                errorMessage = "Impossibile avviare la registrazione."
+                errorMessage = "Unable to start recording."
                 return false
             }
 
@@ -115,7 +115,7 @@ final class AudioRecorder: NSObject, ObservableObject {
             newPlayer.prepareToPlay()
 
             guard newPlayer.play() else {
-                errorMessage = "Impossibile riprodurre l'audio."
+                errorMessage = "Unable to play the audio."
                 return
             }
 
@@ -142,7 +142,7 @@ final class AudioRecorder: NSObject, ObservableObject {
         guard let player else { return }
 
         guard player.play() else {
-            errorMessage = "Impossibile riprendere l'audio."
+            errorMessage = "Unable to resume playback."
             return
         }
 
@@ -218,7 +218,7 @@ extension AudioRecorder: AVAudioPlayerDelegate {
         error: Error?
     ) {
         let message = error?.localizedDescription
-            ?? "Errore durante la riproduzione."
+            ?? "An error occurred during playback."
 
         Task { @MainActor [weak self] in
             self?.stopPlayback()

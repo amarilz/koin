@@ -17,7 +17,7 @@ struct Recording: Identifiable, Equatable {
                 .year()
                 .hour()
                 .minute()
-                .locale(Locale(identifier: "it_IT"))
+                .locale(Locale(identifier: "en_GB"))
         )
     }
 
