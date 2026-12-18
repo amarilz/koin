@@ -157,8 +157,6 @@ struct SettingsView: View {
             isChecking = false
         }
 
-        // Check the existing recordings page.
-        // This request does not upload or modify anything.
         let url = baseURL
             .appendingPathComponent("health")
 
@@ -166,8 +164,14 @@ struct SettingsView: View {
         request.httpMethod = "GET"
         request.timeoutInterval = 8
 
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.waitsForConnectivity = true
+        configuration.timeoutIntervalForResource = 30
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+
         do {
-            let (_, response) = try await URLSession.shared.data(
+            let (_, response) = try await session.data(
                 for: request
             )
 
@@ -188,8 +192,9 @@ struct SettingsView: View {
             }
         } catch {
             connectionResult = .failure(
-                "Connection failed: " +
-                error.localizedDescription
+                "Could not reach \(url.absoluteString). " +
+                "\(error.localizedDescription) " +
+                "Make sure Koin is running on your computer and local network access is enabled in iOS Settings."
             )
         }
     }

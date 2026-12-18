@@ -76,10 +76,12 @@ struct RecordingUploadService {
         request.timeoutInterval = 180
 
         let configuration = URLSessionConfiguration.default
+        configuration.waitsForConnectivity = true
         configuration.timeoutIntervalForRequest = 180
         configuration.timeoutIntervalForResource = 240
 
         let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
 
         let (data, response) = try await session.data(for: request)
 
