@@ -304,6 +304,8 @@ pub fn recording_extension(mime_type: &str) -> &'static str {
         "audio/mpeg" => "mp3",
         "audio/wav" | "audio/x-wav" => "wav",
         "audio/ogg" => "ogg",
+        "audio/flac" => "flac",
+        "audio/aac" => "aac",
         _ => "audio",
     }
 }

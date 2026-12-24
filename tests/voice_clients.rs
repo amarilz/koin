@@ -228,3 +228,77 @@ fn failed_http_requests_and_invalid_responses_preserve_every_completed_stage() -
     assert_eq!(reopened.recent_entries(10)?.len(), 1);
     Ok(())
 }
+
+#[test]
+fn imported_audio_reaches_transcription_and_review() -> Result<()> {
+    use std::process::{Command, Stdio};
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let server = thread::spawn(move || -> Result<()> {
+        for (path, response) in [
+            ("/transcribe", json!({"text": "Ho speso 7 euro"})),
+            (
+                "/api/chat",
+                json!({"message": {"content": json!({
+                "accountName": "Banca", "categoryType": "EXPENSE", "amount": 7
+            }).to_string()}}),
+            ),
+        ] {
+            let (mut stream, _) = listener.accept()?;
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let request = read_request(&mut stream)?;
+            assert_eq!(request.line, format!("POST {path} HTTP/1.1\r\n"));
+            let body = response.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )?;
+        }
+        Ok(())
+    });
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("koin.db");
+    let store = Store::create_new(&path)?;
+    let audio = directory.path().join("note.wav");
+    let mut wav = hound::WavWriter::create(
+        &audio,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 8_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    wav.write_sample(1_i16)?;
+    wav.finalize()?;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_koin"))
+        .arg("--database")
+        .arg(&path)
+        .env("TRANSCRIPTION_SERVICE_URL", format!("{base}/transcribe"))
+        .env("OLLAMA_BASE_URL", base)
+        .env("OLLAMA_MODEL", "test")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    write!(
+        child.stdin.take().unwrap(),
+        "6\n5\n{}\n\n2\n0\n0\n0\n",
+        audio.display()
+    )?;
+    let output = child.wait_with_output()?;
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout)?;
+    assert!(stdout.contains("Ready for review: 1"));
+    assert!(stdout.contains("Ho speso 7 euro"));
+    server.join().expect("Local test server panicked")?;
+
+    let recordings = store.reviewable_recordings()?;
+    assert_eq!(recordings.len(), 1);
+    let recording = &recordings[0];
+    assert_eq!(recording.extraction.as_ref().unwrap().amount, Some(7.0));
+    assert_eq!(store.review_audio(recording.id)?.0, std::fs::read(audio)?);
+    assert!(store.recent_entries(10)?.is_empty());
+    Ok(())
+}
