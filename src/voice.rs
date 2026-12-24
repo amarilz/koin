@@ -5,7 +5,7 @@ pub use clients::{Ollama, Whisper};
 use crate::{Category, CategoryType, Movement, Store, Transfer, ledger};
 use anyhow::{Context, Result, ensure};
 use chrono::{Local, NaiveDate, Utc};
-use rusqlite::{Connection, Row, TransactionBehavior::Immediate, params};
+use rusqlite::{Row, TransactionBehavior::Immediate, params};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -71,8 +71,24 @@ fn read_recording(row: &Row<'_>) -> rusqlite::Result<Recording> {
 
 impl Store {
     pub fn add_recording(&self, audio: &[u8], mime_type: &str, duration_ms: i64) -> Result<i64> {
+        self.add_recording_at(audio, mime_type, duration_ms, Utc::now().timestamp_millis())
+    }
+
+    pub fn add_recording_at(
+        &self,
+        audio: &[u8],
+        mime_type: &str,
+        duration_ms: i64,
+        created_at_ms: i64,
+    ) -> Result<i64> {
         validate_recording(audio, mime_type, duration_ms)?;
-        insert_recording(&self.connection, audio, mime_type, duration_ms)
+        let inserted = self.connection.execute(
+            "INSERT INTO voice_recordings (audio_data, mime_type, duration_ms, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![audio, mime_type, duration_ms, created_at_ms],
+        )?;
+        ensure!(inserted == 1, "Could not insert recording");
+        Ok(self.connection.last_insert_rowid())
     }
 
     pub fn reviewable_recordings(&self) -> Result<Vec<Recording>> {
@@ -288,19 +304,4 @@ fn validate_recording(audio: &[u8], mime_type: &str, duration_ms: i64) -> Result
     ensure!(mime_type.starts_with("audio/"), "Invalid audio media type");
     ensure!(duration_ms >= 0, "Invalid recording duration");
     Ok(())
-}
-
-fn insert_recording(
-    connection: &Connection,
-    audio: &[u8],
-    mime_type: &str,
-    duration_ms: i64,
-) -> Result<i64> {
-    let inserted = connection.execute(
-        "INSERT INTO voice_recordings (audio_data, mime_type, duration_ms, created_at)
-         VALUES (?1, ?2, ?3, ?4)",
-        params![audio, mime_type, duration_ms, Utc::now().timestamp_millis()],
-    )?;
-    ensure!(inserted == 1, "Could not insert recording");
-    Ok(connection.last_insert_rowid())
 }

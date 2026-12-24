@@ -1,5 +1,6 @@
 use super::{Console, Flow, FlowError};
 use anyhow::{Context, Result, ensure};
+use chrono::{Local, NaiveDateTime, TimeZone};
 use koin::{Store, voice::MAX_RECORDING_SIZE};
 use std::{
     env, fs,
@@ -99,7 +100,22 @@ pub(super) fn save(store: &Store, path: &Path) -> Result<i64> {
     } else {
         0
     };
-    store.add_recording(&bytes, mime, duration_ms)
+    match recording_time(path) {
+        Some(timestamp) => store.add_recording_at(&bytes, mime, duration_ms, timestamp),
+        None => store.add_recording(&bytes, mime, duration_ms),
+    }
+}
+
+fn recording_time(path: &Path) -> Option<i64> {
+    let digits = path.file_stem()?.to_str()?.strip_prefix("recording_")?;
+    if digits.len() != 14 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let time = NaiveDateTime::parse_from_str(digits, "%Y%m%d%H%M%S").ok()?;
+    Local
+        .from_local_datetime(&time)
+        .earliest()
+        .map(|value| value.timestamp_millis())
 }
 
 fn mime_type(path: &Path) -> Option<&'static str> {
