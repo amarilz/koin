@@ -504,6 +504,8 @@ fn audio_import_copies_valid_files_and_retains_them_when_whisper_fails() -> Resu
     }
     input.push_str("\n0\n0\n");
     let output = run(koin_with_database(&database), &input)?;
+    assert!(output.contains("1 of 2  ·  first note.WAV\nTranscribing with Whisper"));
+    assert!(output.contains("2 of 2  ·  second.wav\nTranscribing with Whisper"));
     assert_eq!(output.matches("Transcription pending").count(), 2);
     assert_eq!(output.matches("Could not import").count(), 4);
     assert!(output.contains("Invalid WAV file"));

@@ -50,7 +50,7 @@ fn record(console: &mut Console<impl BufRead, impl Write>, store: &mut Store) ->
     let (wav, duration_ms) = screen.record()?;
     let id = store.add_recording(&wav, "audio/wav", duration_ms)?;
     console.section("Audio recording");
-    if prepare_recording(console, store, id)? {
+    if prepare_recording(console, store, id, "")? {
         review(console, store, id)?;
     }
     Ok(())
@@ -68,7 +68,13 @@ fn import_files(console: &mut Console<impl BufRead, impl Write>, store: &Store) 
     for path in paths {
         match files::save(store, &path) {
             Ok(id) => {
-                saved.push(id);
+                saved.push((
+                    id,
+                    path.file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_string_lossy()
+                        .into_owned(),
+                ));
                 console.line(format_args!(
                     "Imported {} as recording #{id}.",
                     path.display()
@@ -81,8 +87,10 @@ fn import_files(console: &mut Console<impl BufRead, impl Write>, store: &Store) 
         }
     }
     let mut reviewable = 0;
-    for id in saved {
-        if prepare_recording(console, store, id)? {
+    let total = saved.len();
+    for (index, (id, name)) in saved.into_iter().enumerate() {
+        let progress = format!("{} of {total}  ·  {name}\n", index + 1);
+        if prepare_recording(console, store, id, &progress)? {
             reviewable += 1;
         }
     }
@@ -98,15 +106,19 @@ fn prepare_recording(
     console: &mut Console<impl BufRead, impl Write>,
     store: &Store,
     id: i64,
+    progress: &str,
 ) -> Flow<bool> {
-    activity(console, "Transcribing with Whisper…")?;
+    activity(console, &format!("{progress}Transcribing with Whisper…"))?;
     if let Err(error) = whisper().and_then(|client| store.transcribe_recording(id, &client)) {
         console.line(format_args!(
             "Recording #{id} saved. Transcription pending: {error:#}"
         ))?;
         return Ok(false);
     }
-    activity(console, "Extracting transaction with Ollama…")?;
+    activity(
+        console,
+        &format!("{progress}Extracting transaction with Ollama…"),
+    )?;
     if let Err(error) = ollama().and_then(|client| store.extract_recording(id, &client)) {
         console.line(format_args!(
             "Recording #{id} transcript saved. Extraction pending: {error:#}"
