@@ -1,16 +1,13 @@
 mod files;
 
-use super::{Console, Flow, FlowError, format_cents, kind_label, parse_cents};
+use super::{Console, Flow, FlowError, format_cents, parse_cents};
 use crate::{
     audio_services::{ollama, whisper},
     startup::AudioProcesses,
 };
 use anyhow::Context;
 use chrono::{DateTime, Local, NaiveDate};
-use koin::{
-    CategoryType, Store,
-    voice::{Extraction, Recording},
-};
+use koin::{CategoryType, Store, voice::Recording};
 use std::io::{BufRead, Write};
 
 pub(super) fn run(
@@ -239,141 +236,218 @@ fn review_movement(
     recording: &Recording,
 ) -> Flow<bool> {
     const KINDS: [&str; 3] = ["INCOME", "EXPENSE", "TRANSFER"];
-    let empty = Extraction::default();
-    let suggestion = recording.extraction.as_ref().unwrap_or(&empty);
-    console.section("Review transaction");
-    let mut selection = KINDS
+    const TYPES: [&str; 3] = ["Income", "Expense", "Transfer"];
+    let mut draft = recording.extraction.clone().unwrap_or_default();
+    let mut kind = KINDS
         .iter()
-        .position(|kind| Some(*kind) == suggestion.category_type.as_deref())
-        .unwrap_or(0);
-    let kind = console.menu(
-        "Transaction type",
-        &["Income", "Expense", "Transfer"],
-        &mut selection,
-    )?;
-    let Some(kind) = KINDS.get(kind).copied() else {
-        return Ok(false);
-    };
+        .position(|k| Some(*k) == draft.category_type.as_deref());
     let accounts = store.accounts()?;
-    let required_accounts = if kind == "TRANSFER" { 2 } else { 1 };
-    if accounts.len() < required_accounts {
-        console.line(if required_accounts == 2 {
-            "Create at least two accounts before reviewing a transfer."
-        } else {
-            "Create an account before reviewing this transaction."
-        })?;
-        console.show_results()?;
-        return Ok(false);
-    }
-    let names = accounts
+    let names: Vec<_> = accounts
         .iter()
         .map(|account| account.name.as_str())
-        .collect::<Vec<_>>();
-    let account = select_existing(
-        console,
-        "Account",
-        &names,
-        suggestion.account_name.as_deref(),
-    )?;
-    let (account_to, category) = if kind == "TRANSFER" {
-        let destinations = names
-            .into_iter()
-            .filter(|name| *name != account)
-            .collect::<Vec<_>>();
-        let destination = select_existing(
-            console,
-            "Destination account",
-            &destinations,
-            suggestion.account_to.as_deref(),
-        )?;
-        (Some(destination), None)
-    } else {
-        let category_type = if kind == "INCOME" {
-            CategoryType::Income
-        } else {
-            CategoryType::Expense
-        };
-        let categories = store.categories()?;
-        let names = categories
-            .iter()
-            .filter(|category| category.kind == category_type)
-            .map(|category| category.name.as_str())
-            .collect::<Vec<_>>();
-        if names.is_empty() {
-            console.line(format_args!(
-                "Create a category of type {} before reviewing this transaction.",
-                kind_label(category_type)
-            ))?;
-            console.show_results()?;
-            return Ok(false);
-        }
-        let category = select_existing(
-            console,
-            "Category",
-            &names,
-            suggestion.category_name.as_deref(),
-        )?;
-        (None, Some(category))
-    };
-    let proposed_amount = suggestion
+        .collect();
+    let categories = store.categories()?;
+    let mut amount = draft
         .amount
-        .filter(|amount| *amount > 0.0 && *amount <= 1e12)
-        .map(|amount| format_cents((amount * 100.0).round() as i64));
-    let amount = loop {
-        let value = input(console, "Amount", proposed_amount.as_deref())?;
-        if let Some(amount) =
-            parse_cents(&value).filter(|amount| *amount > 0 && *amount <= 100_000_000_000_000)
-        {
-            break amount;
-        }
-        console.line("Enter a positive amount with at most two decimal places.")?;
-    };
-    let initial_date = suggestion
+        .filter(|v| *v > 0.0 && *v <= 1e12)
+        .map(|v| (v * 100.0).round() as i64)
+        .filter(|v| *v > 0);
+    let mut date = draft
         .occurred_at
         .as_deref()
-        .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
+        .and_then(|value| NaiveDate::parse_from_str(value, "%Y-%m-%d").ok())
         .unwrap_or_else(|| Local::now().date_naive());
-    let initial_date_text = initial_date.to_string();
-    let date = loop {
-        let label = "Date (YYYY-MM-DD)";
-        let value = if let Some(screen) = &mut console.screen {
-            screen.prompt_date(label, initial_date)?
+    let interactive = console.screen.is_some();
+    let title = format!("Audio / Review recording #{}", recording.id);
+    let mut selected = 0;
+    loop {
+        console.section(&title);
+        let transfer = kind == Some(2);
+        let targets: Vec<_> = if transfer {
+            names
+                .iter()
+                .copied()
+                .filter(|name| Some(*name) != draft.account_name.as_deref())
+                .collect()
         } else {
-            input(console, label, Some(&initial_date_text))?
+            categories
+                .iter()
+                .filter(|category| {
+                    matches!(
+                        (kind, category.kind),
+                        (Some(0), CategoryType::Income) | (Some(1), CategoryType::Expense)
+                    )
+                })
+                .map(|category| category.name.as_str())
+                .collect()
         };
-        if NaiveDate::parse_from_str(&value, "%Y-%m-%d").is_ok_and(|date| date.to_string() == value)
-        {
-            break value;
+        let target = if transfer {
+            &draft.account_to
+        } else {
+            &draft.category_name
+        };
+        let target_label = if transfer { "Destination" } else { "Category" };
+        let account = names
+            .iter()
+            .copied()
+            .find(|name| Some(*name) == draft.account_name.as_deref());
+        let destination = targets
+            .iter()
+            .copied()
+            .find(|name| Some(*name) == target.as_deref());
+        let amount_text = amount.map(format_cents);
+        let fields = [
+            format!(
+                "Type          {}",
+                kind.map(|i| TYPES[i]).unwrap_or("Select…")
+            ),
+            format!("Account       {}", account.unwrap_or("Select…")),
+            format!("{target_label:<14}{}", destination.unwrap_or("Select…")),
+            format!(
+                "Amount        {}",
+                amount_text.as_deref().unwrap_or("Enter amount…")
+            ),
+            format!("Date          {date}"),
+            format!(
+                "Description   {}",
+                draft
+                    .description
+                    .as_deref()
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or("—")
+            ),
+            "Save transaction".to_owned(),
+        ];
+        if interactive {
+            let choice = console.menu(&title, &fields, &mut selected)?;
+            if choice == fields.len() {
+                return Ok(false);
+            }
         }
-        console.line("Use YYYY-MM-DD.")?;
-    };
-    let description = input(
-        console,
-        "Description (optional)",
-        suggestion.description.as_deref(),
-    )?;
-    console.line(format_args!(
-        "{date}   {account}   {}",
-        format_cents(amount)
-    ))?;
-    if let Some(target) = account_to.as_ref().or(category.as_ref()) {
-        console.line(target)?;
+        let edit = (|| -> Flow<bool> {
+            match selected {
+                0 => {
+                    let mut choice = kind.unwrap_or_default();
+                    let index = console.menu("Transaction type", &TYPES, &mut choice)?;
+                    if index == TYPES.len() {
+                        return Err(FlowError::Cancel);
+                    }
+                    if kind.is_some() && kind != Some(index) {
+                        draft.category_name = None;
+                        draft.account_to = None;
+                    }
+                    kind = Some(index);
+                }
+                1 => {
+                    if names.is_empty() {
+                        console.line("Create an account before reviewing this transaction.")?;
+                        if !interactive {
+                            return Err(FlowError::Cancel);
+                        }
+                        return Ok(false);
+                    }
+                    draft.account_name =
+                        Some(select_existing(console, "Account", &names, account)?);
+                }
+                2 => {
+                    if targets.is_empty() {
+                        console.line(if kind.is_none() {
+                            "Select a transaction type first."
+                        } else if transfer {
+                            "Create a second account for this transfer."
+                        } else {
+                            "Create a category for this transaction type first."
+                        })?;
+                        if !interactive {
+                            return Err(FlowError::Cancel);
+                        }
+                        return Ok(false);
+                    }
+                    let value = select_existing(console, target_label, &targets, destination)?;
+                    if transfer {
+                        draft.account_to = Some(value);
+                    } else {
+                        draft.category_name = Some(value);
+                    }
+                }
+                3 => loop {
+                    let value = input(console, "Amount", amount_text.as_deref())?;
+                    if let Some(cents) =
+                        parse_cents(&value).filter(|v| *v > 0 && *v <= 100_000_000_000_000)
+                    {
+                        amount = Some(cents);
+                        break;
+                    }
+                    console.line("Enter a positive amount with at most two decimal places.")?;
+                },
+                4 => loop {
+                    let label = "Date (YYYY-MM-DD)";
+                    let value = if let Some(screen) = &mut console.screen {
+                        screen.prompt_date(label, date)?
+                    } else {
+                        input(console, label, Some(&date.to_string()))?
+                    };
+                    if let Ok(parsed) = NaiveDate::parse_from_str(&value, "%Y-%m-%d")
+                        && parsed.to_string() == value
+                    {
+                        date = parsed;
+                        break;
+                    }
+                    console.line("Use YYYY-MM-DD.")?;
+                },
+                5 => {
+                    draft.description = Some(input(
+                        console,
+                        "Description (optional)",
+                        draft.description.as_deref(),
+                    )?)
+                }
+                _ => {
+                    if let Some(missing) = [
+                        kind.is_none(),
+                        account.is_none(),
+                        destination.is_none(),
+                        amount.is_none(),
+                    ]
+                    .iter()
+                    .position(|missing| *missing)
+                    {
+                        selected = missing;
+                        console.line("Complete the highlighted field before saving.")?;
+                        if !interactive {
+                            return Err(FlowError::Cancel);
+                        }
+                        return Ok(false);
+                    }
+                    if !interactive {
+                        for field in &fields[..6] {
+                            console.line(field)?;
+                        }
+                        console.select("Confirm this transaction?", &["Save transaction"])?;
+                    }
+                    draft.category_type = kind.map(|i| KINDS[i].to_owned());
+                    draft.amount = amount.map(|cents| cents as f64 / 100.0);
+                    draft.occurred_at = Some(date.to_string());
+                    let transaction = store.confirm_recording(recording.id, &draft)?;
+                    console.line(format_args!("Transaction recorded (#{transaction})."))?;
+                    return Ok(true);
+                }
+            }
+            if !interactive {
+                selected += 1;
+            }
+            Ok(false)
+        })();
+        match edit {
+            Ok(true) => return Ok(true),
+            Ok(false) => {}
+            Err(FlowError::Cancel) if interactive => {}
+            Err(FlowError::Failure(error)) if interactive => {
+                console.line(format_args!("Error: {error:#}"))?
+            }
+            Err(error) => return Err(error),
+        }
     }
-    console.select("Confirm this transaction?", &["Save transaction"])?;
-    let transaction = store.confirm_recording(
-        recording.id,
-        &Extraction {
-            account_name: Some(account),
-            account_to,
-            category_type: Some(kind.to_owned()),
-            category_name: category,
-            amount: Some(amount as f64 / 100.0),
-            occurred_at: Some(date),
-            description: Some(description),
-        },
-    )?;
-    console.line(format_args!("Transaction recorded (#{transaction})."))?;
-    Ok(true)
 }
 
 fn select_existing(

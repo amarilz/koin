@@ -76,6 +76,9 @@ impl Screen {
                     }
                     (true, false, _) => "→ Actions   ↑/↓ PgUp/PgDn Scroll   Shift+←/→ Text   Esc",
                     (true, true, _) => "↑/↓ Actions   Enter Open   ← Back to list   Esc",
+                    (false, _, _) if self.review.is_some() => {
+                        "↑/↓ Move   Enter Select   Tab Play audio   Esc Back"
+                    }
                     (false, _, _) => "↑/↓ Move   Enter Select   Esc Back",
                 };
                 let rect = review_layout(
