@@ -252,10 +252,14 @@ fn review_movement(
         .filter(|v| *v > 0.0 && *v <= 1e12)
         .map(|v| (v * 100.0).round() as i64)
         .filter(|v| *v > 0);
-    let mut date = draft
-        .occurred_at
-        .as_deref()
-        .and_then(|value| NaiveDate::parse_from_str(value, "%Y-%m-%d").ok())
+    let mut date = DateTime::from_timestamp_millis(recording.created_at_ms)
+        .map(|time| time.with_timezone(&Local).date_naive())
+        .or_else(|| {
+            draft
+                .occurred_at
+                .as_deref()
+                .and_then(|value| NaiveDate::parse_from_str(value, "%Y-%m-%d").ok())
+        })
         .unwrap_or_else(|| Local::now().date_naive());
     let interactive = console.screen.is_some();
     let title = format!("Audio / Review recording #{}", recording.id);

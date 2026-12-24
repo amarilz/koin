@@ -241,7 +241,7 @@ fn imported_audio_reaches_transcription_and_review() -> Result<()> {
             (
                 "/api/chat",
                 json!({"message": {"content": json!({
-                "accountName": "Banca", "categoryType": "EXPENSE", "amount": 7
+                "accountName": "Banca", "categoryType": "EXPENSE", "amount": 7, "occurredAt": "2025-01-01"
             }).to_string()}}),
             ),
         ] {
@@ -261,7 +261,9 @@ fn imported_audio_reaches_transcription_and_review() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("koin.db");
     let store = Store::create_new(&path)?;
-    let audio = directory.path().join("note.wav");
+    store.create_account("Banca", "EUR", 1000)?;
+    store.create_category("Food", CategoryType::Expense)?;
+    let audio = directory.path().join("recording_20261224094429.wav");
     let mut wav = hound::WavWriter::create(
         &audio,
         hound::WavSpec {
@@ -300,5 +302,27 @@ fn imported_audio_reaches_transcription_and_review() -> Result<()> {
     assert_eq!(recording.extraction.as_ref().unwrap().amount, Some(7.0));
     assert_eq!(store.review_audio(recording.id)?.0, std::fs::read(audio)?);
     assert!(store.recent_entries(10)?.is_empty());
+    let time = chrono::DateTime::from_timestamp_millis(recording.created_at_ms).unwrap();
+    assert_eq!(
+        time.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string(),
+        "2026-12-24 09:44:29"
+    );
+
+    let mut review = Command::new(env!("CARGO_BIN_EXE_koin"))
+        .arg("--database")
+        .arg(&path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    review
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"6\n2\n1\n1\n2\n1\n1\n\n\n\n1\n0\n0\n")?;
+    let result = review.wait_with_output()?;
+    assert!(result.status.success());
+    assert_eq!(store.recent_entries(10)?[0].date.to_string(), "2026-12-24");
     Ok(())
 }
