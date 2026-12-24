@@ -1,5 +1,6 @@
 use super::{Flow, FlowError, ReviewMedia, microphone::Microphone, playback};
 use crate::startup::OllamaLogs;
+use chrono::NaiveDate;
 use crossterm::{
     cursor::Show,
     event::{
@@ -193,6 +194,14 @@ impl Screen {
     }
 
     pub(super) fn prompt(&mut self, label: &str, initial: &str) -> Flow<String> {
+        self.edit_prompt(label, initial, false)
+    }
+
+    pub(super) fn prompt_date(&mut self, label: &str, initial: NaiveDate) -> Flow<String> {
+        self.edit_prompt(label, &initial.to_string(), true)
+    }
+
+    fn edit_prompt(&mut self, label: &str, initial: &str, step_date: bool) -> Flow<String> {
         let mut input: Vec<_> = initial.chars().filter(|c| !c.is_control()).collect();
         let mut cursor = input.len();
         let mut replace_on_type = !input.is_empty();
@@ -201,7 +210,11 @@ impl Screen {
                 let rect = review_layout(
                     frame,
                     &self.title,
-                    "Enter Continue   Esc Cancel",
+                    if step_date {
+                        "↑ Next day   ↓ Previous day   Enter Continue   Esc Cancel"
+                    } else {
+                        "Enter Continue   Esc Cancel"
+                    },
                     self.review.as_deref(),
                     self.review_play_focused,
                 );
@@ -251,6 +264,23 @@ impl Screen {
                 }) => {
                     self.lines.clear();
                     return Err(FlowError::Cancel);
+                }
+                Event::Key(KeyEvent {
+                    code: code @ (KeyCode::Up | KeyCode::Down),
+                    ..
+                }) if step_date && !self.review_play_focused => {
+                    let value: String = input.iter().collect();
+                    if let Ok(date) = NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d") {
+                        let next = match code {
+                            KeyCode::Up => date.succ_opt(),
+                            _ => date.pred_opt(),
+                        };
+                        if let Some(date) = next.filter(|date| date.to_string().len() == 10) {
+                            input = date.to_string().chars().collect();
+                            cursor = input.len();
+                            replace_on_type = true;
+                        }
+                    }
                 }
                 Event::Key(KeyEvent {
                     code: KeyCode::Left,
