@@ -1,4 +1,4 @@
-use super::{Console, Flow, FlowError, format_cents, kind_label};
+use super::{Console, Flow, FlowError, format_cents, kind_label, screen::HistoryView};
 use chrono::{Days, Local, Months, NaiveDate};
 use koin::{Account, Category, HistoryCategory, HistoryFilter, Store};
 use std::{
@@ -14,39 +14,44 @@ pub(super) fn run(console: &mut Console<impl BufRead, impl Write>, store: &Store
         .map(|a| (a.name.as_str(), a.currency.as_str()))
         .collect();
     let mut filter = HistoryFilter::default();
+    let mut view = HistoryView::default();
     loop {
         console.section("Transaction history");
         let entries = store.history(filter)?;
-        let mut rows: Vec<String> = entries
-            .into_iter()
+        let rows: Vec<_> = entries
+            .iter()
             .map(|entry| {
                 let currency = currencies
                     .get(entry.account.as_str())
                     .copied()
                     .unwrap_or_default();
-                let category = entry.category.as_deref().unwrap_or("Transfer");
-                let description = entry
-                    .display_description()
-                    .filter(|text| !text.is_empty())
-                    .map(|text| format!("  {text}"))
-                    .unwrap_or_default();
                 let sign = if entry.amount > 0 { "+" } else { "" };
-                format!(
-                    "{}  {}  {}  {sign}{} {currency}{description}",
-                    entry.date,
-                    entry.account,
-                    category,
-                    format_cents(entry.amount)
-                )
+                [
+                    entry.date.to_string(),
+                    entry.account.clone(),
+                    entry.category.as_deref().unwrap_or("Transfer").to_owned(),
+                    format!("{sign}{} {currency}", format_cents(entry.amount)),
+                    entry.display_description().unwrap_or_default().to_owned(),
+                ]
             })
             .collect();
+        let values = criteria(filter, &accounts, &categories);
+        if let Some(screen) = &mut console.screen {
+            let Some(action) = screen.history(&mut view, &values, &rows)? else {
+                return Ok(());
+            };
+            match apply_filter(console, &mut filter, &accounts, &categories, action) {
+                Ok(()) => view.show_results(),
+                Err(FlowError::Cancel) => {}
+                Err(error) => return Err(error),
+            }
+            continue;
+        }
+        let mut rows: Vec<_> = rows.iter().map(|row| row.join("  ")).collect();
         if rows.is_empty() {
             rows.push("No matching transactions.".into());
         }
-        let labels = [format!(
-            "Filters   {}",
-            criteria(filter, &accounts, &categories).join(" · ")
-        )];
+        let labels = [format!("Filters   {}", values.join(" · "))];
         if console.menu_with_overview("Transaction history", &labels, &mut 0, &rows)? != 0 {
             return Ok(());
         }
@@ -93,43 +98,53 @@ fn edit_filters(
             "Clear filters".to_owned(),
         ];
         let action = console.menu("History filters", &labels, &mut selected)?;
-        let outcome = match action {
-            0 => {
-                let mut choices = vec!["All accounts"];
-                choices.extend(accounts.iter().map(|a| a.name.as_str()));
-                console.select("Filter by account", &choices).map(|choice| {
-                    filter.account_id = choice.checked_sub(1).map(|index| accounts[index].id);
-                })
-            }
-            1 => {
-                let mut choices = vec!["All categories".to_owned(), "Transfers".to_owned()];
-                choices.extend(
-                    categories
-                        .iter()
-                        .map(|c| format!("{} ({})", c.name, kind_label(c.kind))),
-                );
-                console
-                    .select("Filter by category", &choices)
-                    .map(|choice| {
-                        filter.category = match choice {
-                            0 => None,
-                            1 => Some(HistoryCategory::Transfers),
-                            index => Some(HistoryCategory::Category(categories[index - 2].id)),
-                        };
-                    })
-            }
-            2 => edit_dates(console, filter),
-            3 => {
-                *filter = HistoryFilter::default();
-                return Ok(());
-            }
-            _ => return Ok(()),
-        };
+        let outcome = apply_filter(console, filter, accounts, categories, action);
         match outcome {
             Ok(()) => return Ok(()),
             Err(FlowError::Cancel) => {}
             Err(error) => return Err(error),
         }
+    }
+}
+
+fn apply_filter(
+    console: &mut Console<impl BufRead, impl Write>,
+    filter: &mut HistoryFilter,
+    accounts: &[Account],
+    categories: &[Category],
+    action: usize,
+) -> Flow<()> {
+    match action {
+        0 => {
+            let mut choices = vec!["All accounts"];
+            choices.extend(accounts.iter().map(|a| a.name.as_str()));
+            console.select("Filter by account", &choices).map(|choice| {
+                filter.account_id = choice.checked_sub(1).map(|index| accounts[index].id);
+            })
+        }
+        1 => {
+            let mut choices = vec!["All categories".to_owned(), "Transfers".to_owned()];
+            choices.extend(
+                categories
+                    .iter()
+                    .map(|c| format!("{} ({})", c.name, kind_label(c.kind))),
+            );
+            console
+                .select("Filter by category", &choices)
+                .map(|choice| {
+                    filter.category = match choice {
+                        0 => None,
+                        1 => Some(HistoryCategory::Transfers),
+                        index => Some(HistoryCategory::Category(categories[index - 2].id)),
+                    }
+                })
+        }
+        2 => edit_dates(console, filter),
+        3 => {
+            *filter = HistoryFilter::default();
+            return Ok(());
+        }
+        _ => return Ok(()),
     }
 }
 

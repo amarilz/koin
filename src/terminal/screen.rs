@@ -1,3 +1,6 @@
+mod history;
+pub(super) use history::HistoryView;
+
 use super::{Flow, FlowError, ReviewMedia, microphone::Microphone, playback};
 use crate::startup::OllamaLogs;
 use chrono::NaiveDate;
