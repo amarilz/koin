@@ -328,13 +328,19 @@ fn review_movement(
         }
         console.line("Enter a positive amount with at most two decimal places.")?;
     };
-    let today = Local::now().date_naive().to_string();
+    let initial_date = suggestion
+        .occurred_at
+        .as_deref()
+        .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
+        .unwrap_or_else(|| Local::now().date_naive());
+    let initial_date_text = initial_date.to_string();
     let date = loop {
-        let value = input(
-            console,
-            "Date (YYYY-MM-DD)",
-            suggestion.occurred_at.as_deref().or(Some(&today)),
-        )?;
+        let label = "Date (YYYY-MM-DD)";
+        let value = if let Some(screen) = &mut console.screen {
+            screen.prompt_date(label, initial_date)?
+        } else {
+            input(console, label, Some(&initial_date_text))?
+        };
         if NaiveDate::parse_from_str(&value, "%Y-%m-%d").is_ok_and(|date| date.to_string() == value)
         {
             break value;
