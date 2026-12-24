@@ -1,7 +1,6 @@
 mod audio_services;
 mod startup;
 mod terminal;
-mod upload;
 
 use anyhow::{Context, Result, bail};
 use koin::Store;
@@ -31,10 +30,9 @@ fn run() -> Result<()> {
             println!("koin {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
-        Some(flag) if flag == "serve-audio" => return upload::run(arguments),
         Some(flag) if flag == "--help" || flag == "-h" => {
             println!(
-                "Usage: koin [--database FILE]\n     koin serve-audio [--database FILE] [--listen IP:PORT]\n     koin --version\n\nWithout arguments, Koin opens the database selected at first launch."
+                "Usage: koin [--database FILE]\n     koin --version\n\nWithout arguments, Koin opens the database selected at first launch."
             );
             return Ok(());
         }
@@ -52,16 +50,14 @@ fn run() -> Result<()> {
     if interactive {
         console.use_alternate_screen()?;
     }
-    let (store, database) = if let Some(path) = explicit_path {
-        let store = Store::open_existing(&path)
-            .with_context(|| format!("Could not open {}", path.display()))?;
-        (store, path)
+    let store = if let Some(path) = explicit_path {
+        Store::open_existing(&path).with_context(|| format!("Could not open {}", path.display()))?
     } else {
         let settings = settings_path()?;
         let saved = match fs::read(&settings) {
             Ok(bytes) => match serde_json::from_slice::<PathBuf>(&bytes) {
                 Ok(path) if path.is_absolute() => match Store::open_existing(&path) {
-                    Ok(store) => Some((store, path)),
+                    Ok(store) => Some(store),
                     Err(error) => {
                         console
                             .line(format_args!("Could not open {}: {error:#}", path.display()))?;
@@ -85,7 +81,6 @@ fn run() -> Result<()> {
             },
         }
     };
-    let receiver = upload::start_cli(&database, interactive)?;
     let mut audio_processes = startup::AudioProcesses::default();
     if interactive {
         match audio_processes
@@ -96,23 +91,6 @@ fn run() -> Result<()> {
             Err(FlowError::Exit | FlowError::Cancel) => return Ok(()),
             Err(FlowError::Failure(error)) => return Err(error),
         }
-    }
-    if interactive {
-        if let Some(address) = upload::android_receiver_address(receiver.address) {
-            console.line(format_args!(
-                "Android upload receiver listening on http://{address}"
-            ))?;
-        } else {
-            console.line(format_args!(
-                "Android upload receiver listening on port {} (local IP unavailable).",
-                receiver.address.port()
-            ))?;
-        }
-    } else {
-        console.line(format_args!(
-            "Audio upload receiver listening on http://{}",
-            receiver.address
-        ))?;
     }
     terminal::run(&mut console, store, &mut audio_processes)
 }
@@ -127,7 +105,7 @@ fn settings_path() -> Result<PathBuf> {
 fn setup(
     console: &mut Console<impl io::BufRead, impl Write>,
     settings: &Path,
-) -> terminal::Flow<(Store, PathBuf)> {
+) -> terminal::Flow<Store> {
     let default = Store::default_database_path()?;
     let mut selected = 0;
     loop {
@@ -168,7 +146,7 @@ fn setup(
             Ok(store) => {
                 save_database_path(settings, &path)?;
                 console.line(format_args!("Database: {}", path.display()))?;
-                return Ok((store, path));
+                return Ok(store);
             }
             Err(error) => {
                 console.line(format_args!("Could not use {}: {error:#}", path.display()))?

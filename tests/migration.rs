@@ -389,3 +389,31 @@ fn legacy_default_transfer_description_still_prevents_duplicate_retries() -> Res
     assert_eq!(store.account_balance(bank)?, 4_500);
     Ok(())
 }
+
+#[test]
+fn upgrading_an_existing_database_preserves_accounts_and_queued_audio() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("koin.db");
+    let database = rusqlite::Connection::open(&path)?;
+    database.execute_batch(include_str!("../migrations/0001_initial.sql"))?;
+    database.pragma_update(None, "user_version", 1)?;
+    database.execute("INSERT INTO accounts VALUES (42, 'Banca', 'EUR', 1200)", [])?;
+    database.execute(
+        "INSERT INTO voice_recordings (id, audio_data, mime_type, duration_ms, created_at, transcription)
+         VALUES (85, ?1, 'audio/wav', 80, 0, 'original')",
+        [b"original audio"],
+    )?;
+    let store = Store::open_existing(&path)?;
+    assert_eq!(store.account_balance(42)?, 1200);
+    assert_eq!(store.review_audio(85)?.0, b"original audio");
+    assert_eq!(
+        database.query_row("SELECT count(*) FROM voice_recordings", [], |row| row
+            .get::<_, i64>(0))?,
+        1
+    );
+    assert_eq!(
+        database.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?,
+        2
+    );
+    Ok(())
+}

@@ -8,7 +8,6 @@ use std::{
 
 fn run(mut command: Command, input: &str) -> Result<String> {
     let mut child = command
-        .env("KOIN_UPLOAD_LISTEN", "127.0.0.1:0")
         .env("TRANSCRIPTION_SERVICE_URL", "invalid")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -204,90 +203,6 @@ fn audio_review_can_edit_confirm_and_discard() -> Result<()> {
 }
 
 #[test]
-fn ordinary_cli_starts_the_android_receiver_and_releases_it_on_exit() -> Result<()> {
-    use anyhow::Context;
-    use reqwest::blocking::{
-        Client,
-        multipart::{Form, Part},
-    };
-    use std::{
-        io::{BufRead, BufReader},
-        net::{SocketAddr, TcpStream},
-        time::Duration,
-    };
-
-    let temp = tempfile::tempdir()?;
-    let path = temp.path().join("koin.db");
-    Store::create_new(&path)?;
-    let mut child = koin_with_database(&path)
-        .env("KOIN_UPLOAD_LISTEN", "0.0.0.0:0")
-        .env_remove("KOIN_UPLOAD_TOKEN")
-        .env("TRANSCRIPTION_SERVICE_URL", "invalid")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let result = (|| -> Result<SocketAddr> {
-        let mut output = BufReader::new(child.stdout.take().context("Missing CLI stdout")?);
-        let mut line = String::new();
-        output.read_line(&mut line)?;
-        let bound: SocketAddr = line
-            .trim()
-            .strip_prefix("Audio upload receiver listening on http://")
-            .context("CLI did not start the receiver")?
-            .parse()?;
-        assert!(bound.ip().is_unspecified());
-        let address = SocketAddr::from(([127, 0, 0, 1], bound.port()));
-        let client = Client::builder()
-            .timeout(Duration::from_secs(5))
-            .no_proxy()
-            .build()?;
-        let health = client.get(format!("http://{address}/health")).send()?;
-        assert_eq!(health.status(), reqwest::StatusCode::OK);
-        assert_eq!(
-            health.json::<serde_json::Value>()?,
-            serde_json::json!({"status": "ok"})
-        );
-        let form = Form::new().text("durationMs", "850").part(
-            "audio",
-            Part::bytes(b"android audio".to_vec())
-                .file_name("recording.wav")
-                .mime_str("audio/wav")?,
-        );
-        let response = client
-            .post(format!("http://{address}/forms/recordings"))
-            .multipart(form)
-            .send()?;
-        assert_eq!(response.status(), reqwest::StatusCode::CREATED);
-        let id = response.json::<serde_json::Value>()?["id"]
-            .as_i64()
-            .context("Missing recording ID")?;
-        let database = rusqlite::Connection::open(&path)?;
-        let audio: Vec<u8> = database.query_row(
-            "SELECT audio_data FROM voice_recordings WHERE id = ?1",
-            [id],
-            |row| row.get(0),
-        )?;
-        assert_eq!(audio, b"android audio");
-        child
-            .stdin
-            .take()
-            .context("Missing CLI stdin")?
-            .write_all(b"0\n")?;
-        Ok(address)
-    })();
-
-    if result.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    let address = result?;
-    assert!(status.success());
-    assert!(TcpStream::connect_timeout(&address, Duration::from_secs(1)).is_err());
-    Ok(())
-}
-
-#[test]
 fn history_menu_filters_and_resets_the_overview() -> Result<()> {
     use chrono::NaiveDate;
     use koin::{CategoryType, Movement};
@@ -452,10 +367,9 @@ fn account_overview_totals_balances_by_currency() -> Result<()> {
 }
 
 #[test]
-fn version_matches_release_version_without_opening_database_or_receiver() -> Result<()> {
+fn version_matches_release_version_without_opening_database() -> Result<()> {
     let output = Command::new(env!("CARGO_BIN_EXE_koin"))
         .arg("--version")
-        .env("KOIN_UPLOAD_LISTEN", "invalid")
         .output()?;
     assert!(output.status.success());
     let release_version = include_str!("../VERSION").trim();
@@ -544,5 +458,78 @@ fn review_plays_the_original_audio_and_leaves_the_recording_available() -> Resul
     assert!(!temporary_audio.exists());
     assert_eq!(store.review_audio(id)?.0, audio);
     assert!(store.recent_entries(10)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn audio_import_copies_valid_files_and_retains_them_when_whisper_fails() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let database = directory.path().join("koin.db");
+    Store::create_new(&database)?;
+    let first = directory.path().join("first note.WAV");
+    let second = directory.path().join("second.wav");
+    let malformed = directory.path().join("malformed.wav");
+    let oversized = directory.path().join("oversized.wav");
+    let unsupported = directory.path().join("note.txt");
+    let missing = directory.path().join("missing.wav");
+    for (path, sample) in [(&first, 1_i16), (&second, 2)] {
+        let mut wav = hound::WavWriter::create(
+            path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 8_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )?;
+        for _ in 0..800 {
+            wav.write_sample(sample)?;
+        }
+        wav.finalize()?;
+    }
+    std::fs::write(&malformed, b"not a wav")?;
+    std::fs::File::create(&oversized)?.set_len(koin::voice::MAX_RECORDING_SIZE as u64 + 1)?;
+    std::fs::write(&unsupported, b"not audio")?;
+
+    let mut input = String::from("6\n5\n");
+    for path in [
+        &first,
+        &malformed,
+        &oversized,
+        &unsupported,
+        &missing,
+        &second,
+    ] {
+        input.push_str(&format!("{}\n", path.display()));
+    }
+    input.push_str("\n0\n0\n");
+    let output = run(koin_with_database(&database), &input)?;
+    assert_eq!(output.matches("Transcription pending").count(), 2);
+    assert_eq!(output.matches("Could not import").count(), 4);
+    assert!(output.contains("Invalid WAV file"));
+    assert!(output.contains("Unsupported audio extension"));
+    assert!(output.contains("25 MiB"));
+
+    let connection = rusqlite::Connection::open(&database)?;
+    let mut query = connection.prepare(
+        "SELECT audio_data, mime_type, duration_ms, transcription FROM voice_recordings ORDER BY id",
+    )?;
+    let rows = query
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    assert_eq!(
+        rows,
+        vec![
+            (std::fs::read(first)?, "audio/wav".to_owned(), 100, None),
+            (std::fs::read(second)?, "audio/wav".to_owned(), 100, None)
+        ]
+    );
     Ok(())
 }

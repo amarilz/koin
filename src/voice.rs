@@ -5,7 +5,7 @@ pub use clients::{Ollama, Whisper};
 use crate::{Category, CategoryType, Movement, Store, Transfer, ledger};
 use anyhow::{Context, Result, ensure};
 use chrono::{Local, NaiveDate, Utc};
-use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior::Immediate, params};
+use rusqlite::{Connection, Row, TransactionBehavior::Immediate, params};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -73,38 +73,6 @@ impl Store {
     pub fn add_recording(&self, audio: &[u8], mime_type: &str, duration_ms: i64) -> Result<i64> {
         validate_recording(audio, mime_type, duration_ms)?;
         insert_recording(&self.connection, audio, mime_type, duration_ms)
-    }
-
-    pub fn save_upload(
-        &mut self,
-        key: &str,
-        fingerprint: &str,
-        audio: &[u8],
-        mime_type: &str,
-        duration_ms: i64,
-    ) -> Result<UploadOutcome> {
-        validate_recording(audio, mime_type, duration_ms)?;
-        let tx = self.connection.transaction_with_behavior(Immediate)?;
-        let receipt: Option<(String, i64)> = tx.query_row(
-            "SELECT fingerprint, recording_id FROM audio_upload_receipts WHERE request_key = ?1",
-            [key],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional()?;
-        if let Some((original, id)) = receipt {
-            return Ok(if original == fingerprint {
-                UploadOutcome::Replayed(id)
-            } else {
-                UploadOutcome::Conflict
-            });
-        }
-        let id = insert_recording(&tx, audio, mime_type, duration_ms)?;
-        let inserted = tx.execute(
-            "INSERT INTO audio_upload_receipts (request_key, fingerprint, recording_id) VALUES (?1, ?2, ?3)",
-            params![key, fingerprint, id],
-        )?;
-        ensure!(inserted == 1, "Could not insert upload receipt");
-        tx.commit()?;
-        Ok(UploadOutcome::Created(id))
     }
 
     pub fn reviewable_recordings(&self) -> Result<Vec<Recording>> {
@@ -304,18 +272,13 @@ pub fn recording_extension(mime_type: &str) -> &'static str {
         "audio/mpeg" => "mp3",
         "audio/wav" | "audio/x-wav" => "wav",
         "audio/ogg" => "ogg",
+        "audio/flac" => "flac",
+        "audio/aac" => "aac",
         _ => "audio",
     }
 }
 
 pub const MAX_RECORDING_SIZE: usize = 25 << 20;
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum UploadOutcome {
-    Created(i64),
-    Replayed(i64),
-    Conflict,
-}
 
 fn validate_recording(audio: &[u8], mime_type: &str, duration_ms: i64) -> Result<()> {
     ensure!(

@@ -1,3 +1,5 @@
+mod files;
+
 use super::{Console, Flow, FlowError, format_cents, kind_label, parse_cents};
 use crate::{
     audio_services::{ollama, whisper},
@@ -21,6 +23,7 @@ pub(super) fn run(
         "Review recordings",
         "Process pending recordings",
         "Start Ollama",
+        "Import audio files",
     ];
     let mut selected = 0;
     loop {
@@ -30,6 +33,7 @@ pub(super) fn run(
             1 => review_recordings(console, store),
             2 => process_pending(console, store),
             3 => audio_processes.start_ollama(console),
+            4 => import_files(console, store),
             _ => return Ok(()),
         };
         match outcome {
@@ -49,21 +53,69 @@ fn record(console: &mut Console<impl BufRead, impl Write>, store: &mut Store) ->
     let (wav, duration_ms) = screen.record()?;
     let id = store.add_recording(&wav, "audio/wav", duration_ms)?;
     console.section("Audio recording");
+    if prepare_recording(console, store, id)? {
+        review(console, store, id)?;
+    }
+    Ok(())
+}
+
+fn import_files(console: &mut Console<impl BufRead, impl Write>, store: &Store) -> Flow<()> {
+    let paths = files::select(console)?;
+    console.section("Audio import");
+    if paths.is_empty() {
+        console.line("No audio files selected.")?;
+        return Ok(());
+    }
+
+    let mut saved = Vec::new();
+    for path in paths {
+        match files::save(store, &path) {
+            Ok(id) => {
+                saved.push(id);
+                console.line(format_args!(
+                    "Imported {} as recording #{id}.",
+                    path.display()
+                ))?;
+            }
+            Err(error) => console.line(format_args!(
+                "Could not import {}: {error:#}",
+                path.display()
+            ))?,
+        }
+    }
+    let mut reviewable = 0;
+    for id in saved {
+        if prepare_recording(console, store, id)? {
+            reviewable += 1;
+        }
+    }
+    if reviewable > 0 {
+        console.line(format_args!(
+            "Ready for review: {reviewable}. Open Review recordings."
+        ))?;
+    }
+    Ok(())
+}
+
+fn prepare_recording(
+    console: &mut Console<impl BufRead, impl Write>,
+    store: &Store,
+    id: i64,
+) -> Flow<bool> {
     activity(console, "Transcribing with Whisper…")?;
     if let Err(error) = whisper().and_then(|client| store.transcribe_recording(id, &client)) {
         console.line(format_args!(
             "Recording #{id} saved. Transcription pending: {error:#}"
         ))?;
-        return Ok(());
+        return Ok(false);
     }
     activity(console, "Extracting transaction with Ollama…")?;
     if let Err(error) = ollama().and_then(|client| store.extract_recording(id, &client)) {
         console.line(format_args!(
-            "Transcript saved. Extraction pending: {error:#}"
+            "Recording #{id} transcript saved. Extraction pending: {error:#}"
         ))?;
-        console.show_results()?;
     }
-    review(console, store, id)
+    Ok(true)
 }
 
 fn process_pending(console: &mut Console<impl BufRead, impl Write>, store: &Store) -> Flow<()> {
