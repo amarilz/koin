@@ -46,6 +46,7 @@ type Data = {
 	recordings: Recording[];
 	today: string;
 	notice: string;
+	offerOllama: boolean;
 	recording: boolean;
 };
 type Report = {
@@ -238,7 +239,7 @@ function App() {
 			if (result) {
 				setData(result);
 				setMessage(result.notice);
-				setPanel("");
+				setPanel(result.offerOllama ? "Avviare Ollama?" : "");
 
 				setFilterRevision((value) => value + 1);
 				setReport(undefined);
@@ -286,7 +287,13 @@ function App() {
 		</div>
 	);
 	const status = (
-		<div role="status">{busy ? "Operazione in corso…" : message}</div>
+		<div role="status">
+			{busy
+				? data
+					? "Operazione in corso…"
+					: "Apertura database e avvio di Whisper…"
+				: message}
+		</div>
 	);
 	if (!data)
 		return (
@@ -567,7 +574,20 @@ function App() {
 								</button>
 							</header>
 							{status}
-							{panel === "Database" ? (
+							{panel === "Avviare Ollama?" ? (
+								<div className="row">
+									<button type="button" onClick={() => setPanel("")}>
+										No
+									</button>
+									<button
+										type="button"
+										className="primary"
+										onClick={() => run("service", { name: "Ollama" })}
+									>
+										Sì, avvia Ollama
+									</button>
+								</div>
+							) : panel === "Database" ? (
 								<>
 									<p>{data.path}</p>
 									{database}
