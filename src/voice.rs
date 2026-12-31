@@ -20,7 +20,7 @@ pub struct Extraction {
     pub description: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct Recording {
     pub id: i64,
     pub mime_type: String,
