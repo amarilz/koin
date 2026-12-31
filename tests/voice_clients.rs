@@ -231,8 +231,6 @@ fn failed_http_requests_and_invalid_responses_preserve_every_completed_stage() -
 
 #[test]
 fn imported_audio_reaches_transcription_and_review() -> Result<()> {
-    use std::process::{Command, Stdio};
-
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let base = format!("http://{}", listener.local_addr()?);
     let server = thread::spawn(move || -> Result<()> {
@@ -275,25 +273,15 @@ fn imported_audio_reaches_transcription_and_review() -> Result<()> {
     )?;
     wav.write_sample(1_i16)?;
     wav.finalize()?;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_koin"))
-        .arg("--database")
-        .arg(&path)
-        .env("TRANSCRIPTION_SERVICE_URL", format!("{base}/transcribe"))
-        .env("OLLAMA_BASE_URL", base)
-        .env("OLLAMA_MODEL", "test")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    write!(
-        child.stdin.take().unwrap(),
-        "6\n5\n{}\n\n2\n0\n0\n0\n",
-        audio.display()
-    )?;
-    let output = child.wait_with_output()?;
-    assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout)?;
-    assert!(stdout.contains("Ready for review: 1"));
-    assert!(stdout.contains("Ho speso 12,99 euro"));
+    koin::import_audio(&store, &audio)?;
+    assert!(
+        store
+            .process_pending(
+                &Whisper::new(&format!("{base}/transcribe"))?,
+                &Ollama::new(&base, "test")?
+            )?
+            .is_empty()
+    );
     server.join().expect("Local test server panicked")?;
 
     let recordings = store.reviewable_recordings()?;
@@ -310,19 +298,11 @@ fn imported_audio_reaches_transcription_and_review() -> Result<()> {
         "2026-12-24 09:44:29"
     );
 
-    let mut review = Command::new(env!("CARGO_BIN_EXE_koin"))
-        .arg("--database")
-        .arg(&path)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    review
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"6\n2\n1\n1\n2\n1\n1\n\n\n\n1\n0\n0\n")?;
-    let result = review.wait_with_output()?;
-    assert!(result.status.success());
+    assert_eq!(recording.transcription, "Ho speso 12,99 euro");
+    let mut review = recording.extraction.clone().unwrap();
+    review.category_name = Some("Food".into());
+    review.occurred_at = Some("2026-12-24".into());
+    Store::open_existing(&path)?.confirm_recording(recording.id, &review)?;
     assert_eq!(store.recent_entries(10)?[0].amount, -1299);
     assert_eq!(store.recent_entries(10)?[0].date.to_string(), "2026-12-24");
     Ok(())

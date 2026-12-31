@@ -37,7 +37,7 @@ fn read_kind(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Category
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Account {
     pub id: i64,
     pub name: String,
@@ -77,7 +77,7 @@ pub struct Transfer<'a> {
 const DEFAULT_TRANSFER_DESCRIPTION: &str = "Transfer between accounts";
 const LEGACY_TRANSFER_DESCRIPTION: &str = "Trasferimento tra account";
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Entry {
     pub transaction_id: i64,
     pub date: NaiveDate,

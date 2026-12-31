@@ -1,7 +1,4 @@
-use crate::{
-    audio_services::{LOCAL_WHISPER_URL, ollama_url, whisper_url},
-    terminal::{Console, Flow},
-};
+use crate::audio_services::{LOCAL_WHISPER_URL, ollama_url, whisper_url};
 use anyhow::{Context, Result, bail};
 use reqwest::{Url, blocking::Client};
 use std::{
@@ -14,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const COMPOSE: &str = include_str!("../compose.yaml");
+const COMPOSE: &str = include_str!("../../compose.yaml");
 const LOG_CAPACITY: usize = 200;
 
 #[derive(Clone, Default)]
@@ -78,7 +75,7 @@ struct WhisperContainer(String);
 
 impl Drop for WhisperContainer {
     fn drop(&mut self) {
-        let _ = Command::new("docker")
+        let _ = service_command("docker")
             .args(["container", "rm", "--force", &self.0])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -88,70 +85,54 @@ impl Drop for WhisperContainer {
 }
 
 impl AudioProcesses {
-    pub fn start_default_services(
-        &mut self,
-        console: &mut Console<impl BufRead, impl Write>,
-    ) -> Flow<()> {
-        if whisper_url() == LOCAL_WHISPER_URL {
-            console.startup_status("Starting Whisper with Docker…")?;
-            match start_whisper() {
-                Ok(Some(container)) => {
-                    self.whisper = Some(container);
-                    console.line("Whisper started.")?;
-                }
-                Ok(None) => console.line("Whisper is already running.")?,
-                Err(error) => console.line(format_args!("Could not start Whisper: {error:#}"))?,
+    pub fn start(&mut self, service: &str) -> Result<()> {
+        if service == "Whisper" {
+            if whisper_url() != LOCAL_WHISPER_URL {
+                bail!("Whisper is configured remotely")
             }
-        }
-        Ok(())
-    }
-
-    pub fn offer_ollama(&mut self, console: &mut Console<impl BufRead, impl Write>) -> Flow<()> {
-        let base = ollama_url();
-        if ollama_bind(&base).is_none() {
-            self.logs.append("Using an external Ollama endpoint.");
-            return Ok(());
-        }
-        if ollama_ready(&base) {
-            console.line("Ollama is already running.")?;
-            if self.ollama.is_none() {
-                self.logs.append("Ollama is already running. Logs are only available for processes started by Koin.");
+            if self.whisper.is_none() {
+                self.whisper = start_whisper()?;
             }
             return Ok(());
         }
-        if console.menu("Start Ollama?", &["No", "Yes, start Ollama"], &mut 0)? == 1 {
-            match self.start_ollama(console) {
-                Ok(()) => {}
-                Err(crate::terminal::FlowError::Failure(error)) => {
-                    console.line(format_args!("Ollama unavailable: {error:#}"))?;
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
-    }
-
-    pub fn start_ollama(&mut self, console: &mut Console<impl BufRead, impl Write>) -> Flow<()> {
         let base = ollama_url();
         if ollama_ready(&base) {
-            console.line("Ollama is already running.")?;
-            if self.ollama.is_none() {
-                self.logs.append("Ollama is already running. Logs are only available for processes started by Koin.");
-            }
             return Ok(());
         }
         let bind =
             ollama_bind(&base).context("Koin can only start Ollama for a local HTTP endpoint")?;
-        console.section("Starting Ollama");
-        console.startup_status("Starting Ollama…")?;
-        start_ollama(&base, bind, self)?;
-        console.line("Ollama started.")?;
-        Ok(())
+        start_ollama(&base, bind, self)
     }
+}
+fn service_command(name: &str) -> Command {
+    #[cfg(target_os = "macos")]
+    {
+        use std::{env, path::PathBuf};
+        // Finder launches apps without the shell's Homebrew and Docker paths.
+        let mut paths: Vec<PathBuf> =
+            env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
+        if let Some(home) = dirs::home_dir() {
+            paths.push(home.join(".docker/bin"));
+        }
+        paths.extend([
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/Applications/Docker.app/Contents/Resources/bin"),
+            PathBuf::from("/Applications/Ollama.app/Contents/Resources"),
+        ]);
+        if let Some(path) = paths
+            .into_iter()
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file())
+        {
+            return Command::new(path);
+        }
+    }
+    Command::new(name)
 }
 
 fn docker_ready() -> bool {
-    Command::new("docker")
+    service_command("docker")
         .args(["info", "--format", "{{.ServerVersion}}"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -160,7 +141,7 @@ fn docker_ready() -> bool {
 }
 
 fn start_whisper() -> Result<Option<WhisperContainer>> {
-    let status = Command::new("docker")
+    let status = service_command("docker")
         .args(["compose", "version"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -175,7 +156,7 @@ fn start_whisper() -> Result<Option<WhisperContainer>> {
     if running_whisper()?.is_some() {
         return Ok(None);
     }
-    let mut child = Command::new("docker")
+    let mut child = service_command("docker")
         .args([
             "compose",
             "--project-name",
@@ -210,7 +191,7 @@ fn start_whisper() -> Result<Option<WhisperContainer>> {
 }
 
 fn running_whisper() -> Result<Option<String>> {
-    let output = Command::new("docker")
+    let output = service_command("docker")
         .args([
             "container",
             "ls",
@@ -302,7 +283,7 @@ fn start_ollama(base: &str, bind: SocketAddr, processes: &mut AudioProcesses) ->
         None => false,
     };
     if !running {
-        let mut child = Command::new("ollama")
+        let mut child = service_command("ollama")
             .arg("serve")
             .env("OLLAMA_HOST", bind.to_string())
             .env("NO_COLOR", "1")

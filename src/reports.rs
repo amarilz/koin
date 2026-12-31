@@ -5,14 +5,14 @@ use std::collections::HashMap;
 
 pub const REPORT_MONTHS: usize = 12;
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct ExpenseRow {
     pub category: String,
     pub months: [i128; REPORT_MONTHS],
     pub average: i128,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct MonthlyReport {
     pub months: [NaiveDate; REPORT_MONTHS],
     pub expenses: Vec<ExpenseRow>,

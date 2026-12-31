@@ -21,3 +21,7 @@ out/
 
 # Rust build output
 /target/
+
+node_modules/
+/src-tauri/gen/
+release-notes.md

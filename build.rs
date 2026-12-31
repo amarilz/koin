@@ -3,6 +3,6 @@ fn main() {
     assert_eq!(
         include_str!("VERSION").trim(),
         env!("CARGO_PKG_VERSION"),
-        "Run python3 scripts/sync-version.py after updating VERSION"
+        "Run npm run sync-version after updating VERSION"
     );
 }
