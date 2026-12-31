@@ -144,6 +144,79 @@ function Playback({ item }: { item: Recording }) {
 	);
 }
 
+function History({ data }: { data: Data }) {
+	const [filters, setFilters] = useState<object>({});
+	const [history, setHistory] = useState<Entry[]>();
+	const [error, setError] = useState("");
+	useEffect(() => {
+		let active = true;
+		setError("");
+		call<Entry[]>("history", filters)
+			.then((entries) => {
+				if (active) setHistory(entries);
+			})
+			.catch((reason) => {
+				if (active) setError(String(reason));
+			});
+		return () => {
+			active = false;
+		};
+	}, [filters]);
+	return (
+		<>
+			<form
+				className="row"
+				onSubmit={(event) => event.preventDefault()}
+				onChange={(event) => {
+					const values = new FormData(event.currentTarget);
+					setFilters({
+						account: Number(values.get("account")) || null,
+						category: values.get("category")
+							? Number(values.get("category"))
+							: null,
+						from: values.get("from") || null,
+						through: values.get("through") || null,
+					});
+				}}
+				onReset={() => setFilters({})}
+			>
+				<select name="account" aria-label="Conto">
+					<option value="">Tutti i conti</option>
+					{data.accounts.map((a) => (
+						<option key={a.id} value={a.id}>
+							{a.name}
+						</option>
+					))}
+				</select>
+				<select name="category" aria-label="Categoria">
+					<option value="">Tutte le categorie</option>
+					<option value="0">Trasferimenti</option>
+					{data.categories.map((c) => (
+						<option key={c.id} value={c.id}>
+							{c.name}
+						</option>
+					))}
+				</select>
+				<label>
+					Dal
+					<input name="from" type="date" />
+				</label>
+				<label>
+					Al
+					<input name="through" type="date" />
+				</label>
+
+				<button type="reset">Azzera filtri</button>
+			</form>
+			{error ? (
+				<p role="alert">{error}</p>
+			) : (
+				<Entries entries={history ?? data.entries} />
+			)}
+		</>
+	);
+}
+
 function App() {
 	const [data, setData] = useState<Data>();
 	const [page, setPage] = useState(0);
@@ -151,7 +224,7 @@ function App() {
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState("");
 	const [filterRevision, setFilterRevision] = useState(0);
-	const [history, setHistory] = useState<Entry[]>();
+
 	const [report, setReport] = useState<Report>();
 	const [account, setAccount] = useState<Account>();
 	const [record, setRecord] = useState<Recording>();
@@ -166,7 +239,7 @@ function App() {
 				setData(result);
 				setMessage(result.notice);
 				setPanel("");
-				setHistory(undefined);
+
 				setFilterRevision((value) => value + 1);
 				setReport(undefined);
 				setLogs(undefined);
@@ -187,7 +260,6 @@ function App() {
 		setBusy(true);
 		setMessage("");
 		try {
-			if (action === "history") setHistory(await call<Entry[]>(action, params));
 			if (action === "report") setReport(await call<Report>(action, params));
 			if (action === "logs") setLogs(await call<string[]>(action));
 		} catch (e) {
@@ -197,7 +269,6 @@ function App() {
 		}
 	}, []);
 	useEffect(() => {
-		if (page === 0 && data) void query("history");
 		if (page === 2 && data) void query("report", { date: data.today });
 	}, [page, data, query]);
 	const open = (name: string) => {
@@ -347,50 +418,7 @@ function App() {
 							</div>
 							{!accounts.length && <p>Crea il primo conto per iniziare.</p>}
 							<h2>Movimenti</h2>
-							<form
-								key={filterRevision}
-								className="row"
-								onSubmit={(e) => {
-									const f = fields(e);
-									void query("history", {
-										account: Number(f.account) || null,
-										category: f.category ? Number(f.category) : null,
-										from: f.from || null,
-										through: f.through || null,
-									});
-								}}
-							>
-								<select name="account" aria-label="Conto">
-									<option value="">Tutti i conti</option>
-									{data.accounts.map((a) => (
-										<option key={a.id} value={a.id}>
-											{a.name}
-										</option>
-									))}
-								</select>
-								<select name="category" aria-label="Categoria">
-									<option value="">Tutte le categorie</option>
-									<option value="0">Trasferimenti</option>
-									{data.categories.map((c) => (
-										<option key={c.id} value={c.id}>
-											{c.name}
-										</option>
-									))}
-								</select>
-								<label>
-									Dal
-									<input name="from" type="date" />
-								</label>
-								<label>
-									Al
-									<input name="through" type="date" />
-								</label>
-								<button type="submit">Filtra</button>
-								<button type="reset" onClick={() => query("history")}>
-									Azzera filtri
-								</button>
-							</form>
-							<Entries entries={history ?? data.entries} />
+							<History key={filterRevision} data={data} />
 						</>
 					)}
 					{page === 1 && (
