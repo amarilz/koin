@@ -209,6 +209,10 @@ aside h2 {
 	padding: 0 12px 24px;
 	color: #99e8bf;
 }
+aside h2 small {
+	align-self: baseline;
+	font-weight: 400;
+}
 .active {
 	color: #a1ecca;
 	background: #203832;

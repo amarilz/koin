@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import version from "../VERSION?raw";
 
 type Account = { id: number; name: string; currency: string; balance: number };
 type Category = { id: number; name: string; type: string };
@@ -259,7 +260,7 @@ function App() {
 		<div className="layout">
 			<aside>
 				<h2>
-					<Wallet /> Koin
+					<Wallet /> Koin <small>{version.trim()}</small>
 				</h2>
 				{tabs.map((name, i) => {
 					const Icon = icons[i];
