@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+	ChevronUp,
+	ChevronDown,
 	Wallet,
 	ChartColumn,
 	Mic,
@@ -96,7 +98,11 @@ function Entries({ entries }: { entries: Entry[] }) {
 							<small>{item.description}</small>
 						</td>
 						<td>{item.account}</td>
-						<td className={item.amount > 0 ? "gain" : ""}>
+						<td
+							className={
+								item.amount > 0 ? "gain" : item.amount < 0 ? "loss" : ""
+							}
+						>
 							{item.amount > 0 ? "+" : ""}
 							{money(item.amount)}
 						</td>
@@ -218,6 +224,109 @@ function History({ data }: { data: Data }) {
 	);
 }
 
+function MonthlyReport({ today }: { today: string }) {
+	const [month, setMonth] = useState(
+		() => new Date(`${today.slice(0, 7)}-01T00:00:00Z`),
+	);
+	const [report, setReport] = useState<Report>();
+	const [error, setError] = useState("");
+	const label = month.toLocaleDateString("it-IT", {
+		month: "long",
+		year: "numeric",
+		timeZone: "UTC",
+	});
+	function changeMonth(step: number) {
+		setMonth(
+			(current) =>
+				new Date(
+					Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + step, 1),
+				),
+		);
+	}
+	useEffect(() => {
+		let active = true;
+		setError("");
+		call<Report>("report", { date: month.toISOString().slice(0, 10) })
+			.then((value) => {
+				if (active) setReport(value);
+			})
+			.catch((reason) => {
+				if (active) setError(String(reason));
+			});
+		return () => {
+			active = false;
+		};
+	}, [month]);
+	return (
+		<>
+			<fieldset
+				className="month"
+				aria-label="Mese del report"
+				onKeyDown={(event) => {
+					if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+						event.preventDefault();
+						changeMonth(event.key === "ArrowUp" ? 1 : -1);
+					}
+				}}
+			>
+				<span aria-live="polite">{label}</span>
+				<div>
+					<button
+						type="button"
+						aria-label="Mese successivo"
+						title="Mese successivo"
+						onClick={() => changeMonth(1)}
+					>
+						<ChevronUp />
+					</button>
+					<button
+						type="button"
+						aria-label="Mese precedente"
+						title="Mese precedente"
+						onClick={() => changeMonth(-1)}
+					>
+						<ChevronDown />
+					</button>
+				</div>
+			</fieldset>
+			{error && <p role="alert">{error}</p>}
+			{report && !error && (
+				<div className="scroll">
+					<table>
+						<thead>
+							<tr>
+								<th>Categoria</th>
+								{report.months.map((m) => (
+									<th key={m}>{m.slice(0, 7)}</th>
+								))}
+								<th>Media</th>
+							</tr>
+						</thead>
+						<tbody>
+							{report.expenses.map((r) => (
+								<tr key={r.category}>
+									<td>{r.category}</td>
+									{r.months.map((n, i) => (
+										<td key={report.months[i]}>{money(n)}</td>
+									))}
+									<td>{money(r.average)}</td>
+								</tr>
+							))}
+							<tr>
+								<th>Netto</th>
+								{report.net.map((n, i) => (
+									<td key={report.months[i]}>{money(n)}</td>
+								))}
+								<td />
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			)}
+		</>
+	);
+}
+
 function App() {
 	const [data, setData] = useState<Data>();
 	const [page, setPage] = useState(0);
@@ -226,7 +335,6 @@ function App() {
 	const [message, setMessage] = useState("");
 	const [filterRevision, setFilterRevision] = useState(0);
 
-	const [report, setReport] = useState<Report>();
 	const [account, setAccount] = useState<Account>();
 	const [record, setRecord] = useState<Recording>();
 	const [kind, setKind] = useState("EXPENSE");
@@ -242,7 +350,7 @@ function App() {
 				setPanel(result.offerOllama ? "Avviare Ollama?" : "");
 
 				setFilterRevision((value) => value + 1);
-				setReport(undefined);
+
 				setLogs(undefined);
 				if (action === "open") setPage(0);
 			}
@@ -257,21 +365,18 @@ function App() {
 	useEffect(() => {
 		void run("restore");
 	}, [run]);
-	const query = useCallback(async (action: string, params: object = {}) => {
+	const loadLogs = async () => {
 		setBusy(true);
 		setMessage("");
 		try {
-			if (action === "report") setReport(await call<Report>(action, params));
-			if (action === "logs") setLogs(await call<string[]>(action));
+			setLogs(await call<string[]>("logs"));
 		} catch (e) {
 			setMessage(String(e));
 		} finally {
 			setBusy(false);
 		}
-	}, []);
-	useEffect(() => {
-		if (page === 2 && data) void query("report", { date: data.today });
-	}, [page, data, query]);
+	};
+
 	const open = (name: string) => {
 		setMessage("");
 		setPanel(name);
@@ -404,10 +509,10 @@ function App() {
 				<fieldset disabled={busy}>
 					{page === 0 && (
 						<>
-							<div className="cards">
+							<div className="cards accounts">
 								{data.accounts.map((a) => (
 									<article key={a.id}>
-										<span>{a.name}</span>
+										<span title={a.name}>{a.name}</span>
 										<strong>
 											{money(a.balance)} <small>{a.currency}</small>
 										</strong>
@@ -442,54 +547,7 @@ function App() {
 							))}
 						</div>
 					)}
-					{page === 2 && (
-						<>
-							<label>
-								Ultimo mese
-								<input
-									type="month"
-									defaultValue={data.today.slice(0, 7)}
-									onChange={(e) => {
-										if (e.target.value)
-											void query("report", { date: `${e.target.value}-01` });
-									}}
-								/>
-							</label>
-							{report && (
-								<div className="scroll">
-									<table>
-										<thead>
-											<tr>
-												<th>Categoria</th>
-												{report.months.map((m) => (
-													<th key={m}>{m.slice(0, 7)}</th>
-												))}
-												<th>Media</th>
-											</tr>
-										</thead>
-										<tbody>
-											{report.expenses.map((r) => (
-												<tr key={r.category}>
-													<td>{r.category}</td>
-													{r.months.map((n, i) => (
-														<td key={report.months[i]}>{money(n)}</td>
-													))}
-													<td>{money(r.average)}</td>
-												</tr>
-											))}
-											<tr>
-												<th>Netto</th>
-												{report.net.map((n, i) => (
-													<td key={report.months[i]}>{money(n)}</td>
-												))}
-												<td />
-											</tr>
-										</tbody>
-									</table>
-								</div>
-							)}
-						</>
-					)}
+					{page === 2 && <MonthlyReport today={data.today} />}
 					{page === 3 && (
 						<>
 							<div className="row">
@@ -525,7 +583,7 @@ function App() {
 												Avvia {name}
 											</button>
 										))}
-										<button type="button" onClick={() => query("logs")}>
+										<button type="button" onClick={() => loadLogs()}>
 											Log Ollama
 										</button>
 									</div>
