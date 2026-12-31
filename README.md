@@ -31,7 +31,7 @@ Download the x86_64 DEB or AppImage from GitHub Releases. On Ubuntu 22.04 or lat
 
 Koin reopens the database saved by the terminal app. On first launch, select **Create database** or **Open database**. Use **Database** to switch files.
 
-Create an account in **Accounts & transactions** and add income and expense categories in **Categories**. Use the same screen to record transactions, transfer money and filter history. **Reconcile balance** adjusts an account to its actual balance. **Report** shows expenses by category and monthly net amounts for the 12 months ending in the selected month.
+Create an account in **Accounts & transactions** and add income and expense categories in **Categories**. Use the same screen to record transactions, transfer money and filter history. **Reconcile balance** adjusts an account to its actual balance. **Report** shows expenses by category and monthly net amounts for the current month and the preceding 11 months.
 
 ## Voice notes
 

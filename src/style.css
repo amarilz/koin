@@ -230,25 +230,6 @@ aside h2 small {
 .loss {
 	color: #ff8689;
 }
-.month {
-	display: inline-flex;
-	align-items: center;
-	gap: 16px;
-	padding: 4px 4px 4px 12px;
-	border: 1px solid #303438;
-	border-radius: 8px;
-	background: #1a1d21;
-}
-.month span {
-	min-width: 130px;
-	font-weight: 500;
-}
-.month button {
-	padding: 2px 8px;
-	border: 0;
-	background: transparent;
-	color: var(--accent);
-}
 .accounts {
 	grid-auto-rows: 1fr;
 	gap: 12px;
@@ -276,9 +257,6 @@ aside h2 small {
 	background: transparent;
 	color: var(--accent);
 	font-size: 13px;
-}
-.month button:hover {
-	background: #292e36;
 }
 .accounts article button:hover {
 	text-decoration: underline;

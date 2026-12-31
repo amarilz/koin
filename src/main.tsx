@@ -1,7 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-	ChevronUp,
-	ChevronDown,
 	Wallet,
 	ChartColumn,
 	Mic,
@@ -228,29 +226,13 @@ function History({ data }: { data: Data }) {
 	);
 }
 
-function MonthlyReport({ today }: { today: string }) {
-	const [month, setMonth] = useState(
-		() => new Date(`${today.slice(0, 7)}-01T00:00:00Z`),
-	);
+function MonthlyReport() {
 	const [report, setReport] = useState<Report>();
 	const [error, setError] = useState("");
-	const label = month.toLocaleDateString("en-US", {
-		month: "long",
-		year: "numeric",
-		timeZone: "UTC",
-	});
-	function changeMonth(step: number) {
-		setMonth(
-			(current) =>
-				new Date(
-					Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + step, 1),
-				),
-		);
-	}
 	useEffect(() => {
 		let active = true;
 		setError("");
-		call<Report>("report", { date: month.toISOString().slice(0, 10) })
+		call<Report>("report")
 			.then((value) => {
 				if (active) setReport(value);
 			})
@@ -260,39 +242,9 @@ function MonthlyReport({ today }: { today: string }) {
 		return () => {
 			active = false;
 		};
-	}, [month]);
+	}, []);
 	return (
 		<>
-			<fieldset
-				className="month"
-				aria-label="Report month"
-				onKeyDown={(event) => {
-					if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-						event.preventDefault();
-						changeMonth(event.key === "ArrowUp" ? 1 : -1);
-					}
-				}}
-			>
-				<span aria-live="polite">{label}</span>
-				<div>
-					<button
-						type="button"
-						aria-label="Next month"
-						title="Next month"
-						onClick={() => changeMonth(1)}
-					>
-						<ChevronUp />
-					</button>
-					<button
-						type="button"
-						aria-label="Previous month"
-						title="Previous month"
-						onClick={() => changeMonth(-1)}
-					>
-						<ChevronDown />
-					</button>
-				</div>
-			</fieldset>
 			{error && <p role="alert">{error}</p>}
 			{report && !error && (
 				<div className="scroll">
@@ -556,7 +508,7 @@ function App() {
 							))}
 						</div>
 					)}
-					{page === 2 && <MonthlyReport today={data.today} />}
+					{page === 2 && <MonthlyReport />}
 					{page === 3 && (
 						<>
 							<div className="row">
