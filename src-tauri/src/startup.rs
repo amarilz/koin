@@ -59,6 +59,7 @@ impl OllamaLogs {
 pub struct AudioProcesses {
     ollama: Option<Child>,
     whisper: Option<WhisperContainer>,
+    started_docker: bool,
     pub logs: OllamaLogs,
 }
 
@@ -67,6 +68,18 @@ impl Drop for AudioProcesses {
         if let Some(mut child) = self.ollama.take() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+        drop(self.whisper.take());
+        if self.started_docker {
+            let idle = service_command("docker")
+                .args(["container", "ls", "--quiet"])
+                .output()
+                .is_ok_and(|output| output.status.success() && output.stdout.is_empty());
+            if idle {
+                let _ = service_command("docker")
+                    .args(["desktop", "stop", "--detach"])
+                    .output();
+            }
         }
     }
 }
@@ -85,13 +98,24 @@ impl Drop for WhisperContainer {
 }
 
 impl AudioProcesses {
+    pub fn initialize(&mut self) -> (String, bool) {
+        let mut notice = String::new();
+        if whisper_url() == LOCAL_WHISPER_URL
+            && let Err(error) = self.start("Whisper")
+        {
+            notice = format!("Avvio di Whisper non riuscito: {error:#}");
+        }
+        let base = ollama_url();
+        (notice, ollama_bind(&base).is_some() && !ollama_ready(&base))
+    }
+
     pub fn start(&mut self, service: &str) -> Result<()> {
         if service == "Whisper" {
             if whisper_url() != LOCAL_WHISPER_URL {
                 bail!("Whisper is configured remotely")
             }
             if self.whisper.is_none() {
-                self.whisper = start_whisper()?;
+                self.whisper = start_whisper(&mut self.started_docker)?;
             }
             return Ok(());
         }
@@ -140,7 +164,7 @@ fn docker_ready() -> bool {
         .is_ok_and(|status| status.success())
 }
 
-fn start_whisper() -> Result<Option<WhisperContainer>> {
+fn start_whisper(started_docker: &mut bool) -> Result<Option<WhisperContainer>> {
     let status = service_command("docker")
         .args(["compose", "version"])
         .stdout(Stdio::null())
@@ -151,7 +175,7 @@ fn start_whisper() -> Result<Option<WhisperContainer>> {
         bail!("The Docker Compose plugin is unavailable");
     }
     if !docker_ready() {
-        start_docker()?;
+        start_docker(started_docker)?;
     }
     if running_whisper()?.is_some() {
         return Ok(None);
@@ -222,10 +246,15 @@ fn running_whisper() -> Result<Option<String>> {
     Ok(id)
 }
 
-fn start_docker() -> Result<()> {
+fn start_docker(started_docker: &mut bool) -> Result<()> {
     if !cfg!(target_os = "macos") {
         bail!("Start Docker and reopen Koin");
     }
+    let was_stopped = Command::new("/usr/bin/pgrep")
+        .args(["-x", "com.docker.backend"])
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.code() == Some(1));
     let status = Command::new("open")
         .args(["-a", "Docker"])
         .stdout(Stdio::null())
@@ -235,6 +264,7 @@ fn start_docker() -> Result<()> {
     if !status.success() {
         bail!("Could not open Docker Desktop");
     }
+    *started_docker |= was_stopped;
     let deadline = Instant::now() + Duration::from_secs(40);
     while Instant::now() < deadline {
         if docker_ready() {

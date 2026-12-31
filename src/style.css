@@ -2,7 +2,9 @@
 	box-sizing: border-box;
 }
 body {
-	font: 15px system-ui;
+	--accent: #9dc4ff;
+	accent-color: var(--accent);
+	font: 14px system-ui;
 	color: #ecf0ee;
 	background: #111315;
 	color-scheme: dark;
@@ -13,7 +15,7 @@ body {
 	height: 100vh;
 }
 aside {
-	background: #181c1e;
+	background: #16181b;
 	display: flex;
 	flex-direction: column;
 	padding: 22px 14px;
@@ -38,15 +40,16 @@ button {
 	gap: 10px;
 }
 h1 {
-	font-size: 30px;
+	font-size: 25px;
 	letter-spacing: -1px;
 	margin: 0;
 }
 h2 {
-	font-size: 19px;
+	font-size: 17px;
 	margin: 0;
 }
 header {
+	flex-wrap: wrap;
 	justify-content: space-between;
 	margin-bottom: 20px;
 }
@@ -58,11 +61,11 @@ button,
 input,
 select {
 	font: inherit;
-	border: 1px solid #394245;
-	background: #252b2e;
+	border: 1px solid #303438;
+	background: #1e2125;
 	color: inherit;
-	padding: 10px 14px;
-	border-radius: 9px;
+	padding: 8px 12px;
+	border-radius: 7px;
 }
 button,
 summary {
@@ -75,20 +78,20 @@ aside button {
 	color: #bec6ca;
 }
 button:hover {
-	background: #343e40;
+	background: #292e36;
 }
 button:disabled {
 	opacity: 0.55;
 	cursor: default;
 }
 .primary {
-	background: #a1ecca;
-	color: #112820;
+	background: var(--accent);
+	color: #101b2c;
 	font-weight: 600;
 	border: 0;
 }
 .primary:hover {
-	background: #b4ffdb;
+	background: #bdd7ff;
 }
 svg {
 	width: 18px;
@@ -102,21 +105,21 @@ fieldset {
 }
 .cards {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 	gap: 15px;
 	margin-bottom: 32px;
 }
 article,
 .dialog {
-	padding: 22px;
-	background: #1b2022;
-	border: 1px solid #303638;
-	border-radius: 14px;
+	padding: 18px;
+	background: #1a1d21;
+	border: 1px solid #303438;
+	border-radius: 10px;
 	overflow-wrap: anywhere;
 }
 article strong {
 	display: block;
-	font-size: 26px;
+	font-size: 23px;
 	margin: 14px 0 20px;
 	font-variant-numeric: tabular-nums;
 }
@@ -139,7 +142,7 @@ table {
 td,
 th {
 	text-align: left;
-	padding: 14px 10px;
+	padding: 12px 10px;
 	border-bottom: 1px solid #2c3335;
 }
 td:last-child,
@@ -148,7 +151,7 @@ th:last-child,
 	text-align: right;
 }
 .gain {
-	color: #9ce8bf;
+	color: #75e8b6;
 }
 .scroll {
 	overflow: auto;
@@ -189,7 +192,7 @@ audio {
 	width: 100%;
 }
 details,
-article + article {
+fieldset > article + article {
 	margin-top: 16px;
 }
 summary {
@@ -207,15 +210,15 @@ pre,
 
 aside h2 {
 	padding: 0 12px 24px;
-	color: #99e8bf;
+	color: #f2f4f6;
 }
 aside h2 small {
 	align-self: baseline;
 	font-weight: 400;
 }
 .active {
-	color: #a1ecca;
-	background: #203832;
+	color: var(--accent);
+	background: #202e43;
 }
 .db {
 	margin-top: auto;
@@ -224,6 +227,63 @@ aside h2 small {
 .cards + h2 {
 	margin-bottom: 16px;
 }
-header {
-	flex-wrap: wrap;
+.loss {
+	color: #ff8689;
+}
+.month {
+	display: inline-flex;
+	align-items: center;
+	gap: 16px;
+	padding: 4px 4px 4px 12px;
+	border: 1px solid #303438;
+	border-radius: 8px;
+	background: #1a1d21;
+}
+.month span {
+	min-width: 130px;
+	font-weight: 500;
+}
+.month button {
+	padding: 2px 8px;
+	border: 0;
+	background: transparent;
+	color: var(--accent);
+}
+.accounts {
+	grid-auto-rows: 1fr;
+	gap: 12px;
+}
+.accounts article {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.accounts article span {
+	color: #b7bec7;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.accounts article strong {
+	margin: 10px 0 16px;
+	font-weight: 550;
+}
+.accounts article button {
+	margin-top: auto;
+	align-self: flex-start;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--accent);
+	font-size: 13px;
+}
+.month button:hover {
+	background: #292e36;
+}
+.accounts article button:hover {
+	text-decoration: underline;
+}
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
 }

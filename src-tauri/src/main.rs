@@ -17,7 +17,7 @@ use std::{
     sync::{Mutex, mpsc},
     thread,
 };
-use tauri::State;
+use tauri::{Manager, RunEvent, State};
 
 type Recorder = (mpsc::Sender<()>, thread::JoinHandle<Result<(Vec<u8>, i64)>>);
 
@@ -105,6 +105,7 @@ impl Desktop {
     }
 
     fn execute(&mut self, request: Request) -> Result<Value> {
+        let first_open = self.store.is_none();
         match request {
             Request::Restore => {
                 let path = settings::settings_path()?;
@@ -131,7 +132,11 @@ impl Desktop {
             _ => {}
         }
         let store = self.store.as_mut().context("Open a database first")?;
-        let mut notice = String::new();
+        let (mut notice, offer_ollama) = if first_open {
+            self.services.initialize()
+        } else {
+            (String::new(), false)
+        };
         match request {
             Request::Restore | Request::Open { .. } => {}
             Request::Account {
@@ -280,6 +285,7 @@ impl Desktop {
             "recordings": store.reviewable_recordings()?,
             "recording": self.recorder.is_some(),
             "notice": notice,
+            "offerOllama": offer_ollama,
             "today": Local::now().date_naive()
         }))
     }
@@ -310,6 +316,13 @@ fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(Desktop::default()))
         .invoke_handler(tauri::generate_handler![execute, audio])
-        .run(tauri::generate_context!())
-        .expect("Failed to start Koin");
+        .build(tauri::generate_context!())
+        .expect("Failed to start Koin")
+        .run(|app, event| {
+            if matches!(event, RunEvent::Exit) {
+                let state = app.state::<Mutex<Desktop>>();
+                let mut desktop = state.lock().unwrap_or_else(|error| error.into_inner());
+                drop(std::mem::take(&mut desktop.services));
+            }
+        });
 }
