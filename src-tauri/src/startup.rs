@@ -1,9 +1,9 @@
-use crate::audio_services::{LOCAL_WHISPER_URL, ollama_url, whisper_url};
+use crate::audio_services::ollama_url;
 use anyhow::{Context, Result, bail};
 use reqwest::{Url, blocking::Client};
 use std::{
     collections::VecDeque,
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, Read},
     net::{IpAddr, Ipv4Addr, SocketAddr},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
@@ -11,7 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const COMPOSE: &str = include_str!("../../compose.yaml");
 const LOG_CAPACITY: usize = 200;
 
 #[derive(Clone, Default)]
@@ -58,8 +57,6 @@ impl OllamaLogs {
 #[derive(Default)]
 pub struct AudioProcesses {
     ollama: Option<Child>,
-    whisper: Option<WhisperContainer>,
-    started_docker: bool,
     pub logs: OllamaLogs,
 }
 
@@ -69,56 +66,19 @@ impl Drop for AudioProcesses {
             let _ = child.kill();
             let _ = child.wait();
         }
-        drop(self.whisper.take());
-        if self.started_docker {
-            let idle = service_command("docker")
-                .args(["container", "ls", "--quiet"])
-                .output()
-                .is_ok_and(|output| output.status.success() && output.stdout.is_empty());
-            if idle {
-                let _ = service_command("docker")
-                    .args(["desktop", "stop", "--detach"])
-                    .output();
-            }
-        }
-    }
-}
-
-struct WhisperContainer(String);
-
-impl Drop for WhisperContainer {
-    fn drop(&mut self) {
-        let _ = service_command("docker")
-            .args(["container", "rm", "--force", &self.0])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
     }
 }
 
 impl AudioProcesses {
-    pub fn initialize(&mut self) -> (String, bool) {
-        let mut notice = String::new();
-        if whisper_url() == LOCAL_WHISPER_URL
-            && let Err(error) = self.start("Whisper")
-        {
-            notice = format!("Could not start Whisper: {error:#}");
-        }
+    pub fn initialize(&self) -> (String, bool) {
         let base = ollama_url();
-        (notice, ollama_bind(&base).is_some() && !ollama_ready(&base))
+        (
+            String::new(),
+            ollama_bind(&base).is_some() && !ollama_ready(&base),
+        )
     }
 
-    pub fn start(&mut self, service: &str) -> Result<()> {
-        if service == "Whisper" {
-            if whisper_url() != LOCAL_WHISPER_URL {
-                bail!("Whisper is configured remotely")
-            }
-            if self.whisper.is_none() {
-                self.whisper = start_whisper(&mut self.started_docker)?;
-            }
-            return Ok(());
-        }
+    pub fn start(&mut self) -> Result<()> {
         let base = ollama_url();
         if ollama_ready(&base) {
             return Ok(());
@@ -132,16 +92,12 @@ fn service_command(name: &str) -> Command {
     #[cfg(target_os = "macos")]
     {
         use std::{env, path::PathBuf};
-        // Finder launches apps without the shell's Homebrew and Docker paths.
+        // Finder launches apps without the shell's Homebrew paths.
         let mut paths: Vec<PathBuf> =
             env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
-        if let Some(home) = dirs::home_dir() {
-            paths.push(home.join(".docker/bin"));
-        }
         paths.extend([
             PathBuf::from("/opt/homebrew/bin"),
             PathBuf::from("/usr/local/bin"),
-            PathBuf::from("/Applications/Docker.app/Contents/Resources/bin"),
             PathBuf::from("/Applications/Ollama.app/Contents/Resources"),
         ]);
         if let Some(path) = paths
@@ -153,126 +109,6 @@ fn service_command(name: &str) -> Command {
         }
     }
     Command::new(name)
-}
-
-fn docker_ready() -> bool {
-    service_command("docker")
-        .args(["info", "--format", "{{.ServerVersion}}"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-fn start_whisper(started_docker: &mut bool) -> Result<Option<WhisperContainer>> {
-    let status = service_command("docker")
-        .args(["compose", "version"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .context("Docker and its Compose plugin must be installed")?;
-    if !status.success() {
-        bail!("The Docker Compose plugin is unavailable");
-    }
-    if !docker_ready() {
-        start_docker(started_docker)?;
-    }
-    if running_whisper()?.is_some() {
-        return Ok(None);
-    }
-    let mut child = service_command("docker")
-        .args([
-            "compose",
-            "--project-name",
-            "koin",
-            "--file",
-            "-",
-            "up",
-            "-d",
-            "--pull",
-            "never",
-            "whisper",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("Could not start Docker Compose")?;
-    let write = child
-        .stdin
-        .take()
-        .context("Could not write to Docker Compose")?
-        .write_all(COMPOSE.as_bytes());
-    let output = child.wait_with_output()?;
-    let started = running_whisper()?.map(WhisperContainer);
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let detail = stderr.lines().last().unwrap_or("unknown error").trim();
-        bail!("{detail}");
-    }
-    write?;
-    Ok(Some(started.context("Whisper's container did not start")?))
-}
-
-fn running_whisper() -> Result<Option<String>> {
-    let output = service_command("docker")
-        .args([
-            "container",
-            "ls",
-            "--no-trunc",
-            "--filter",
-            "label=com.docker.compose.project=koin",
-            "--filter",
-            "label=com.docker.compose.service=whisper",
-            "--filter",
-            "status=running",
-            "--format",
-            "{{.ID}}",
-        ])
-        .output()
-        .context("Could not look up the Whisper container")?;
-    if !output.status.success() {
-        bail!(
-            "Could not look up the Whisper container: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    let ids = String::from_utf8(output.stdout).context("Invalid Whisper container ID")?;
-    let mut ids = ids.lines();
-    let id = ids.next().map(str::to_owned);
-    if ids.next().is_some() {
-        bail!("More than one Whisper container is running");
-    }
-    Ok(id)
-}
-
-fn start_docker(started_docker: &mut bool) -> Result<()> {
-    if !cfg!(target_os = "macos") {
-        bail!("Start Docker and reopen Koin");
-    }
-    let was_stopped = Command::new("/usr/bin/pgrep")
-        .args(["-x", "com.docker.backend"])
-        .stdout(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.code() == Some(1));
-    let status = Command::new("open")
-        .args(["-a", "Docker"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .context("Could not open Docker Desktop")?;
-    if !status.success() {
-        bail!("Could not open Docker Desktop");
-    }
-    *started_docker |= was_stopped;
-    let deadline = Instant::now() + Duration::from_secs(40);
-    while Instant::now() < deadline {
-        if docker_ready() {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(450));
-    }
-    bail!("Docker Desktop is not ready yet");
 }
 
 fn ollama_bind(base: &str) -> Option<SocketAddr> {

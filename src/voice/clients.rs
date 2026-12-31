@@ -1,53 +1,15 @@
-use super::{Extraction, Extractor, Transcriber};
+use super::{Extraction, Extractor};
 use crate::Category;
 use anyhow::{Context, Result, ensure};
 use reqwest::{
     Url,
-    blocking::{Client, Response, multipart},
+    blocking::{Client, Response},
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 use std::{io::Read, time::Duration};
 
 const MAX_RESPONSE_BYTES: u64 = 1 << 20;
-
-pub struct Whisper {
-    client: Client,
-    endpoint: Url,
-}
-
-impl Whisper {
-    pub fn new(endpoint: &str) -> Result<Self> {
-        Ok(Self {
-            client: Client::builder()
-                .timeout(Duration::from_secs(600))
-                .build()?,
-            endpoint: http_url(endpoint)?,
-        })
-    }
-}
-
-impl Transcriber for Whisper {
-    fn transcribe(&self, audio: &[u8], mime_type: &str) -> Result<String> {
-        #[derive(Deserialize)]
-        struct Transcript {
-            text: String,
-        }
-        let extension = super::recording_extension(mime_type);
-        let part = multipart::Part::bytes(audio.to_vec())
-            .file_name(format!("recording.{extension}"))
-            .mime_str(mime_type)?;
-        let response = self
-            .client
-            .post(self.endpoint.clone())
-            .multipart(multipart::Form::new().part("file", part))
-            .send()
-            .context("Could not call Whisper")?;
-        let transcript: Transcript =
-            read_json(response).context("Could not decode Whisper response")?;
-        Ok(transcript.text.trim().to_owned())
-    }
-}
 
 pub struct Ollama {
     client: Client,

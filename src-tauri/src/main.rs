@@ -69,9 +69,7 @@ enum Request {
     Record,
     Stop,
     Process,
-    Service {
-        name: String,
-    },
+    StartOllama,
     Logs,
     Discard {
         id: i64,
@@ -253,14 +251,14 @@ impl Desktop {
                     .map_err(|_| anyhow::anyhow!("Microphone failed"))??;
                 store.add_recording(&data, "audio/wav", duration)?;
             }
-            Request::Service { name } => {
-                self.services.start(&name)?;
-                notice = format!("{name} ready");
+            Request::StartOllama => {
+                self.services.start()?;
+                notice = "Ollama ready".into();
             }
             Request::Logs => return Ok(json!(self.services.logs.snapshot())),
             Request::Process => {
-                for failure in store
-                    .process_pending(&audio_services::whisper()?, &audio_services::ollama()?)?
+                for failure in
+                    store.process_pending(&koin::voice::TinyAsr, &audio_services::ollama()?)?
                 {
                     notice.push_str(&format!("#{}: {:#}\n", failure.recording_id, failure.error));
                 }

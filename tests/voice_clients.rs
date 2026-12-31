@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use koin::{
     CategoryType, Store,
-    voice::{Ollama, Whisper},
+    voice::{Ollama, TinyAsr, Transcriber},
 };
 use serde_json::{Value, json};
 use std::{
@@ -49,60 +49,48 @@ fn read_request(stream: &mut impl Read) -> Result<Request> {
     })
 }
 
+struct Speech(&'static str);
+
+impl Transcriber for Speech {
+    fn transcribe(&self, _: &[u8], _: &str) -> Result<String> {
+        Ok(self.0.into())
+    }
+}
+
 #[test]
-fn whisper_and_ollama_use_the_expected_http_contracts() -> Result<()> {
+fn ollama_receives_the_saved_transcription() -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let base = format!("http://{}", listener.local_addr()?);
     let server = thread::spawn(move || -> Result<()> {
-        for response in [
-            json!({"text": "  Ho speso cinque euro  "}),
-            json!({"message": {"content": json!({
+        let response = json!({"message": {"content": json!({
                 "accountName": "Contanti", "categoryType": "EXPENSE", "categoryName": "Spesa",
                 "amount": 5, "occurredAt": "2026-11-20"
-            }).to_string()}}),
-        ] {
-            let (mut stream, _) = listener.accept()?;
-            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-            let request = read_request(&mut stream)?;
-            if response.get("text").is_some() {
-                assert_eq!(request.line, "POST /transcribe HTTP/1.1\r\n");
-                assert!(
-                    request
-                        .content_type
-                        .starts_with("multipart/form-data; boundary=")
-                );
-                let body = String::from_utf8(request.body)?;
-                assert!(body.contains("name=\"file\"; filename=\"recording.wav\""));
-                assert!(
-                    body.contains("Content-Type: audio/wav")
-                        || body.contains("content-type: audio/wav")
-                );
-                assert!(body.contains("\r\n\r\naudio-test\r\n"));
-            } else {
-                assert_eq!(request.line, "POST /api/chat HTTP/1.1\r\n");
-                assert_eq!(request.content_type, "application/json");
-                let request: Value = serde_json::from_slice(&request.body)?;
-                assert_eq!(request["model"], "llama");
-                assert_eq!(request["format"], "json");
-                assert_eq!(request["stream"], false);
-                assert_eq!(request["think"], false);
-                let input: Value =
-                    serde_json::from_str(request["messages"][1]["content"].as_str().unwrap())?;
-                assert_eq!(
-                    input,
-                    json!({
-                        "transcription": "Ho speso cinque euro", "accounts": ["Contanti"],
-                        "categories": [{"name": "Spesa", "type": "EXPENSE"}],
-                    })
-                );
-            }
-            let response = response.to_string();
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
-                response.len()
-            )?;
-        }
+            }).to_string()}});
+        let (mut stream, _) = listener.accept()?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let request = read_request(&mut stream)?;
+        assert_eq!(request.line, "POST /api/chat HTTP/1.1\r\n");
+        assert_eq!(request.content_type, "application/json");
+        let request: Value = serde_json::from_slice(&request.body)?;
+        assert_eq!(request["model"], "llama");
+        assert_eq!(request["format"], "json");
+        assert_eq!(request["stream"], false);
+        assert_eq!(request["think"], false);
+        let input: Value =
+            serde_json::from_str(request["messages"][1]["content"].as_str().unwrap())?;
+        assert_eq!(
+            input,
+            json!({
+                "transcription": "Ho speso cinque euro", "accounts": ["Contanti"],
+                "categories": [{"name": "Spesa", "type": "EXPENSE"}],
+            })
+        );
+        let response = response.to_string();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+            response.len()
+        )?;
         Ok(())
     });
 
@@ -111,7 +99,7 @@ fn whisper_and_ollama_use_the_expected_http_contracts() -> Result<()> {
     store.create_category("Spesa", CategoryType::Expense)?;
     let id = store.add_recording(b"audio-test", "audio/wav", 800)?;
     let failures = store.process_pending(
-        &Whisper::new(&format!("{base}/transcribe"))?,
+        &Speech("  Ho speso cinque euro  "),
         &Ollama::new(&base, "llama")?,
     )?;
     assert!(failures.is_empty(), "{failures:?}");
@@ -136,9 +124,6 @@ fn failed_http_requests_and_invalid_responses_preserve_every_completed_stage() -
         }).to_string()}})
         .to_string();
         let cases = [
-            ("/transcribe", "503 Service Unavailable", "busy"),
-            ("/transcribe", "200 OK", r#"{"unexpected":"field"}"#),
-            ("/transcribe", "200 OK", r#"{"text":"Ho speso 7,25 euro"}"#),
             ("/api/chat", "502 Bad Gateway", "unavailable"),
             (
                 "/api/chat",
@@ -152,21 +137,12 @@ fn failed_http_requests_and_invalid_responses_preserve_every_completed_stage() -
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
             let request = read_request(&mut stream)?;
             assert_eq!(request.line, format!("POST {path} HTTP/1.1\r\n"));
-            if path == "/transcribe" {
-                assert!(
-                    request
-                        .body
-                        .windows(b"saved audio".len())
-                        .any(|part| part == b"saved audio")
-                );
-            } else {
-                let request: Value = serde_json::from_slice(&request.body)?;
-                let content = request["messages"][1]["content"]
-                    .as_str()
-                    .context("Missing prompt")?;
-                let input: Value = serde_json::from_str(content)?;
-                assert_eq!(input["transcription"], "Ho speso 7,25 euro");
-            }
+            let request: Value = serde_json::from_slice(&request.body)?;
+            let content = request["messages"][1]["content"]
+                .as_str()
+                .context("Missing prompt")?;
+            let input: Value = serde_json::from_str(content)?;
+            assert_eq!(input["transcription"], "Ho speso 7,25 euro");
             write!(
                 stream,
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -183,16 +159,20 @@ fn failed_http_requests_and_invalid_responses_preserve_every_completed_stage() -
     let id = store.add_recording(b"saved audio", "audio/wav", 888)?;
     drop(store);
 
-    let whisper = Whisper::new(&format!("{base}/transcribe"))?;
+    let speech = Speech("Ho speso 7,25 euro");
     let ollama = Ollama::new(&base, "llama")?;
     for (stage, expected_error) in [
-        (0, "503"),
-        (1, "missing field"),
+        (0, "Invalid WAV"),
+        (1, "Empty transcription"),
         (2, "502"),
         (3, "Could not decode extracted transaction"),
     ] {
         let store = Store::open_existing(&path)?;
-        let failures = store.process_pending(&whisper, &ollama)?;
+        let failures = match stage {
+            0 => store.process_pending(&TinyAsr, &ollama)?,
+            1 => store.process_pending(&Speech(""), &ollama)?,
+            _ => store.process_pending(&speech, &ollama)?,
+        };
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].recording_id, id);
         let error = format!("{:#}", failures[0].error);
@@ -215,7 +195,7 @@ fn failed_http_requests_and_invalid_responses_preserve_every_completed_stage() -
         }
     }
     let mut store = Store::open_existing(&path)?;
-    assert!(store.process_pending(&whisper, &ollama)?.is_empty());
+    assert!(store.process_pending(&TinyAsr, &ollama)?.is_empty());
     server.join().expect("Local test server panicked")?;
     let proposal = store
         .recording_for_review(id)?
@@ -234,26 +214,22 @@ fn imported_audio_reaches_transcription_and_review() -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let base = format!("http://{}", listener.local_addr()?);
     let server = thread::spawn(move || -> Result<()> {
-        for (path, response) in [
-            ("/transcribe", json!({"text": "Ho speso 12,99 euro"})),
-            (
-                "/api/chat",
-                json!({"message": {"content": json!({
+        let (path, response) = (
+            "/api/chat",
+            json!({"message": {"content": json!({
                 "accountName": "Banca", "categoryType": "EXPENSE", "amount": 12.99, "occurredAt": "2025-01-01"
             }).to_string()}}),
-            ),
-        ] {
-            let (mut stream, _) = listener.accept()?;
-            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-            let request = read_request(&mut stream)?;
-            assert_eq!(request.line, format!("POST {path} HTTP/1.1\r\n"));
-            let body = response.to_string();
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            )?;
-        }
+        );
+        let (mut stream, _) = listener.accept()?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let request = read_request(&mut stream)?;
+        assert_eq!(request.line, format!("POST {path} HTTP/1.1\r\n"));
+        let body = response.to_string();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )?;
         Ok(())
     });
     let directory = tempfile::tempdir()?;
@@ -276,10 +252,7 @@ fn imported_audio_reaches_transcription_and_review() -> Result<()> {
     koin::import_audio(&store, &audio)?;
     assert!(
         store
-            .process_pending(
-                &Whisper::new(&format!("{base}/transcribe"))?,
-                &Ollama::new(&base, "test")?
-            )?
+            .process_pending(&Speech("Ho speso 12,99 euro"), &Ollama::new(&base, "test")?)?
             .is_empty()
     );
     server.join().expect("Local test server panicked")?;

@@ -352,7 +352,7 @@ function App() {
 			{busy
 				? data
 					? "Working…"
-					: "Opening database and starting Whisper…"
+					: "Opening database…"
 				: message}
 		</div>
 	);
@@ -535,15 +535,9 @@ function App() {
 								<details>
 									<summary>Local services</summary>
 									<div className="row">
-										{["Whisper", "Ollama"].map((name) => (
-											<button
-												type="button"
-												key={name}
-												onClick={() => run("service", { name })}
-											>
-												Start {name}
-											</button>
-										))}
+										<button type="button" onClick={() => run("start_ollama")}>
+											Start Ollama
+										</button>
 										<button type="button" onClick={() => loadLogs()}>
 											Ollama logs
 										</button>
@@ -601,7 +595,7 @@ function App() {
 									<button
 										type="button"
 										className="primary"
-										onClick={() => run("service", { name: "Ollama" })}
+										onClick={() => run("start_ollama")}
 									>
 										Yes, start Ollama
 									</button>
