@@ -75,7 +75,7 @@ struct WhisperContainer(String);
 
 impl Drop for WhisperContainer {
     fn drop(&mut self) {
-        let _ = Command::new("docker")
+        let _ = service_command("docker")
             .args(["container", "rm", "--force", &self.0])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -104,8 +104,35 @@ impl AudioProcesses {
         start_ollama(&base, bind, self)
     }
 }
+fn service_command(name: &str) -> Command {
+    #[cfg(target_os = "macos")]
+    {
+        use std::{env, path::PathBuf};
+        // Finder launches apps without the shell's Homebrew and Docker paths.
+        let mut paths: Vec<PathBuf> =
+            env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
+        if let Some(home) = dirs::home_dir() {
+            paths.push(home.join(".docker/bin"));
+        }
+        paths.extend([
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/Applications/Docker.app/Contents/Resources/bin"),
+            PathBuf::from("/Applications/Ollama.app/Contents/Resources"),
+        ]);
+        if let Some(path) = paths
+            .into_iter()
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file())
+        {
+            return Command::new(path);
+        }
+    }
+    Command::new(name)
+}
+
 fn docker_ready() -> bool {
-    Command::new("docker")
+    service_command("docker")
         .args(["info", "--format", "{{.ServerVersion}}"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -114,7 +141,7 @@ fn docker_ready() -> bool {
 }
 
 fn start_whisper() -> Result<Option<WhisperContainer>> {
-    let status = Command::new("docker")
+    let status = service_command("docker")
         .args(["compose", "version"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -129,7 +156,7 @@ fn start_whisper() -> Result<Option<WhisperContainer>> {
     if running_whisper()?.is_some() {
         return Ok(None);
     }
-    let mut child = Command::new("docker")
+    let mut child = service_command("docker")
         .args([
             "compose",
             "--project-name",
@@ -164,7 +191,7 @@ fn start_whisper() -> Result<Option<WhisperContainer>> {
 }
 
 fn running_whisper() -> Result<Option<String>> {
-    let output = Command::new("docker")
+    let output = service_command("docker")
         .args([
             "container",
             "ls",
@@ -256,7 +283,7 @@ fn start_ollama(base: &str, bind: SocketAddr, processes: &mut AudioProcesses) ->
         None => false,
     };
     if !running {
-        let mut child = Command::new("ollama")
+        let mut child = service_command("ollama")
             .arg("serve")
             .env("OLLAMA_HOST", bind.to_string())
             .env("NO_COLOR", "1")
