@@ -45,7 +45,7 @@ Download the x86_64 DEB or AppImage from GitHub Releases. On Ubuntu 22.04 or lat
 
 Koin reopens the database saved by the terminal app. On first launch, select **Crea database** or **Apri database**. Use **Database** to switch files.
 
-Create an account in **Conti** and add income and expense categories in **Categorie**. Use **Movimenti** to record transactions, transfer money and filter history. **Riconcilia saldo** adjusts an account to its actual balance. **Report** shows expenses by category and monthly net amounts for the 12 months ending in the selected month.
+Create an account in **Conti e movimenti** and add income and expense categories in **Categorie**. Use the same screen to record transactions, transfer money and filter history. **Riconcilia saldo** adjusts an account to its actual balance. **Report** shows expenses by category and monthly net amounts for the 12 months ending in the selected month.
 
 ## Voice notes
 

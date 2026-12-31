@@ -220,3 +220,10 @@ aside h2 small {
 .db {
 	margin-top: auto;
 }
+
+.cards + h2 {
+	margin-bottom: 16px;
+}
+header {
+	flex-wrap: wrap;
+}

@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
 	Wallet,
-	List,
 	ChartColumn,
 	Mic,
 	Tags,
@@ -54,8 +53,8 @@ type Report = {
 	net: number[];
 	expenses: { category: string; months: number[]; average: number }[];
 };
-const tabs = ["Conti", "Movimenti", "Categorie", "Report", "Audio"];
-const icons = [Wallet, List, Tags, ChartColumn, Mic];
+const tabs = ["Conti e movimenti", "Categorie", "Report", "Audio"];
+const icons = [Wallet, Tags, ChartColumn, Mic];
 const kinds = {
 	EXPENSE: "Uscita",
 	INCOME: "Entrata",
@@ -151,6 +150,7 @@ function App() {
 	const [panel, setPanel] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState("");
+	const [filterRevision, setFilterRevision] = useState(0);
 	const [history, setHistory] = useState<Entry[]>();
 	const [report, setReport] = useState<Report>();
 	const [account, setAccount] = useState<Account>();
@@ -167,6 +167,7 @@ function App() {
 				setMessage(result.notice);
 				setPanel("");
 				setHistory(undefined);
+				setFilterRevision((value) => value + 1);
 				setReport(undefined);
 				setLogs(undefined);
 				if (action === "open") setPage(0);
@@ -196,8 +197,8 @@ function App() {
 		}
 	}, []);
 	useEffect(() => {
-		if (page === 1 && data) void query("history");
-		if (page === 3 && data) void query("report", { date: data.today });
+		if (page === 0 && data) void query("history");
+		if (page === 2 && data) void query("report", { date: data.today });
 	}, [page, data, query]);
 	const open = (name: string) => {
 		setMessage("");
@@ -294,20 +295,31 @@ function App() {
 			<main>
 				<header>
 					<h1>{tabs[page]}</h1>
-					{page < 3 && (
-						<button
-							type="button"
-							disabled={busy}
-							className="primary"
-							onClick={() => {
-								setKind("EXPENSE");
-								setRecord(undefined);
-								open(["Conto", "Movimento", "Categoria"][page]);
-							}}
-						>
-							<Plus />
-							{["Nuovo conto", "Nuovo movimento", "Nuova categoria"][page]}
-						</button>
+					{page < 2 && (
+						<div className="row">
+							{(page === 0 ? ["Conto", "Movimento"] : ["Categoria"]).map(
+								(name) => (
+									<button
+										key={name}
+										type="button"
+										disabled={busy}
+										className={name === "Conto" ? "" : "primary"}
+										onClick={() => {
+											setKind("EXPENSE");
+											setRecord(undefined);
+											open(name);
+										}}
+									>
+										<Plus />
+										{name === "Categoria"
+											? "Nuova categoria"
+											: name === "Conto"
+												? "Nuovo conto"
+												: "Nuovo movimento"}
+									</button>
+								),
+							)}
+						</div>
 					)}
 				</header>
 				{!panel && status}
@@ -334,13 +346,9 @@ function App() {
 								))}
 							</div>
 							{!accounts.length && <p>Crea il primo conto per iniziare.</p>}
-							<h2>Ultimi movimenti</h2>
-							<Entries entries={data.entries} />
-						</>
-					)}
-					{page === 1 && (
-						<>
+							<h2>Movimenti</h2>
 							<form
+								key={filterRevision}
 								className="row"
 								onSubmit={(e) => {
 									const f = fields(e);
@@ -378,11 +386,14 @@ function App() {
 									<input name="through" type="date" />
 								</label>
 								<button type="submit">Filtra</button>
+								<button type="reset" onClick={() => query("history")}>
+									Azzera filtri
+								</button>
 							</form>
 							<Entries entries={history ?? data.entries} />
 						</>
 					)}
-					{page === 2 && (
+					{page === 1 && (
 						<div className="cards">
 							{["EXPENSE", "INCOME"].map((type) => (
 								<article key={type}>
@@ -396,7 +407,7 @@ function App() {
 							))}
 						</div>
 					)}
-					{page === 3 && (
+					{page === 2 && (
 						<>
 							<label>
 								Ultimo mese
@@ -444,7 +455,7 @@ function App() {
 							)}
 						</>
 					)}
-					{page === 4 && (
+					{page === 3 && (
 						<>
 							<div className="row">
 								<button
