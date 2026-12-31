@@ -1,7 +1,4 @@
-use crate::{
-    audio_services::{LOCAL_WHISPER_URL, ollama_url, whisper_url},
-    terminal::{Console, Flow},
-};
+use crate::audio_services::{LOCAL_WHISPER_URL, ollama_url, whisper_url};
 use anyhow::{Context, Result, bail};
 use reqwest::{Url, blocking::Client};
 use std::{
@@ -14,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const COMPOSE: &str = include_str!("../compose.yaml");
+const COMPOSE: &str = include_str!("../../compose.yaml");
 const LOG_CAPACITY: usize = 200;
 
 #[derive(Clone, Default)]
@@ -88,68 +85,25 @@ impl Drop for WhisperContainer {
 }
 
 impl AudioProcesses {
-    pub fn start_default_services(
-        &mut self,
-        console: &mut Console<impl BufRead, impl Write>,
-    ) -> Flow<()> {
-        if whisper_url() == LOCAL_WHISPER_URL {
-            console.startup_status("Starting Whisper with Docker…")?;
-            match start_whisper() {
-                Ok(Some(container)) => {
-                    self.whisper = Some(container);
-                    console.line("Whisper started.")?;
-                }
-                Ok(None) => console.line("Whisper is already running.")?,
-                Err(error) => console.line(format_args!("Could not start Whisper: {error:#}"))?,
+    pub fn start(&mut self, service: &str) -> Result<()> {
+        if service == "Whisper" {
+            if whisper_url() != LOCAL_WHISPER_URL {
+                bail!("Whisper is configured remotely")
             }
-        }
-        Ok(())
-    }
-
-    pub fn offer_ollama(&mut self, console: &mut Console<impl BufRead, impl Write>) -> Flow<()> {
-        let base = ollama_url();
-        if ollama_bind(&base).is_none() {
-            self.logs.append("Using an external Ollama endpoint.");
-            return Ok(());
-        }
-        if ollama_ready(&base) {
-            console.line("Ollama is already running.")?;
-            if self.ollama.is_none() {
-                self.logs.append("Ollama is already running. Logs are only available for processes started by Koin.");
+            if self.whisper.is_none() {
+                self.whisper = start_whisper()?;
             }
             return Ok(());
         }
-        if console.menu("Start Ollama?", &["No", "Yes, start Ollama"], &mut 0)? == 1 {
-            match self.start_ollama(console) {
-                Ok(()) => {}
-                Err(crate::terminal::FlowError::Failure(error)) => {
-                    console.line(format_args!("Ollama unavailable: {error:#}"))?;
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
-    }
-
-    pub fn start_ollama(&mut self, console: &mut Console<impl BufRead, impl Write>) -> Flow<()> {
         let base = ollama_url();
         if ollama_ready(&base) {
-            console.line("Ollama is already running.")?;
-            if self.ollama.is_none() {
-                self.logs.append("Ollama is already running. Logs are only available for processes started by Koin.");
-            }
             return Ok(());
         }
         let bind =
             ollama_bind(&base).context("Koin can only start Ollama for a local HTTP endpoint")?;
-        console.section("Starting Ollama");
-        console.startup_status("Starting Ollama…")?;
-        start_ollama(&base, bind, self)?;
-        console.line("Ollama started.")?;
-        Ok(())
+        start_ollama(&base, bind, self)
     }
 }
-
 fn docker_ready() -> bool {
     Command::new("docker")
         .args(["info", "--format", "{{.ServerVersion}}"])

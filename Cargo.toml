@@ -1,15 +1,18 @@
+[workspace]
+members = ["src-tauri"]
+resolver = "3"
+
+[workspace.package]
+version = "3.1.2"
+
 [package]
 name = "koin"
-version = "3.1.2"
+version.workspace = true
 edition = "2024"
 
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
-crossterm = "0.28"
-cpal = "0.16"
-hound = "3.5"
-ratatui = "0.29"
 dirs = "6"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "multipart", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled", "chrono", "functions"] }
@@ -17,4 +20,6 @@ rusqlite_migration = "1.3.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+hound = "3.5"
+[dev-dependencies]
 tempfile = "3"
