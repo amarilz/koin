@@ -1,6 +1,8 @@
 mod clients;
 
-pub use clients::{Ollama, Whisper};
+mod tiny;
+pub use clients::Ollama;
+pub use tiny::TinyAsr;
 
 use crate::{Category, CategoryType, Movement, Store, Transfer, ledger};
 use anyhow::{Context, Result, ensure};

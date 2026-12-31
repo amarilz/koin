@@ -1,6 +1,6 @@
 # Koin
 
-Koin is a personal finance desktop app for macOS and Linux built with Rust, Tauri, React and TypeScript. It stores accounts, transactions and voice recordings in a local SQLite database. The interface is in English. Whisper transcribes Italian speech.
+Koin is a personal finance desktop app for macOS and Linux built with Rust, Tauri, React and TypeScript. It stores accounts, transactions and voice recordings in a local SQLite database. The interface is in English. TinyASR transcribes Italian and English speech locally.
 
 ## Install on macOS
 
@@ -37,17 +37,18 @@ Create an account in **Accounts & transactions** and add income and expense cate
 
 In **Audio**, select **Record** and then **Stop and save**, or use **Import audio** to select files. Koin stores the audio in SQLite before processing. Supported formats include WAV, MP3, M4A, MP4, AAC, FLAC, OGG, OPUS and WEBM (up to 25 MiB per file).
 
-After opening the first database, Koin starts local Whisper automatically and asks whether to start Ollama if the local service is unavailable. You can also start either service later under **Local services**. Choose **Transcribe and analyze** to process pending recordings or retry failed requests. Choose **Review** to listen, check the transcript and edit the suggested transaction before saving.
+After opening the first database, Koin asks whether to start Ollama if the local service is unavailable. You can also start Ollama later under **Local services**. Choose **Transcribe and analyze** to process pending recordings or retry failed requests. Choose **Review** to listen, check the transcript and edit the suggested transaction before saving.
 
-For local transcription, install Docker Compose, the `whisper-transcription-service:1.0.0` image and the Whisper model `large-v3-turbo.pt` in `~/.cache/whisper`. Set `WHISPER_MODELS_DIR` to change the model directory. Install Ollama with the configured model. Koin stops the services it started when you quit.
+Koin includes the [TinyASR and TinyLID models](https://github.com/dkaraush/tinyasr/blob/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/README.md) (Apache 2.0) and detects the language of each recording. WAV files need no additional software. For compressed imports, install FFmpeg on your PATH (on macOS, Homebrew also works). Compressed recordings are limited to one hour. Install Ollama with the configured model for transaction extraction. Koin stops Ollama on exit if it started the process.
 
 | Environment variable | Default |
 | --- | --- |
-| `TRANSCRIPTION_SERVICE_URL` | `http://127.0.0.1:8000/transcribe` |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` |
 | `OLLAMA_MODEL` | `qwen3.5-9b` |
 
 ## Development and releases
+
+The first Rust build uses Git and curl to fetch the pinned TinyASR revision and verify the model checksums. To use local copies, set `KOIN_MODEL_DIR` to the directory containing the three compressed models listed in `build.rs`.
 
 Run `npm ci` and `npm run tauri -- dev` to launch the app. Run `npm run lint` and `npm run test:all` to check the frontend and run the Rust tests. For Linux build dependencies see the [release workflow](.github/workflows/release.yaml). Run `bash scripts/build-linux.sh` to build both Linux packages.
 

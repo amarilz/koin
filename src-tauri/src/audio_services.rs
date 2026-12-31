@@ -1,20 +1,11 @@
 use anyhow::Result;
-use koin::voice::{Ollama, Whisper};
+use koin::voice::Ollama;
 use std::env;
 
-pub const LOCAL_WHISPER_URL: &str = "http://127.0.0.1:8000/transcribe";
 pub const LOCAL_OLLAMA_URL: &str = "http://127.0.0.1:11434";
-
-pub fn whisper_url() -> String {
-    setting("TRANSCRIPTION_SERVICE_URL", LOCAL_WHISPER_URL)
-}
 
 pub fn ollama_url() -> String {
     setting("OLLAMA_BASE_URL", LOCAL_OLLAMA_URL)
-}
-
-pub fn whisper() -> Result<Whisper> {
-    Whisper::new(&whisper_url())
 }
 
 pub fn ollama() -> Result<Ollama> {

@@ -49,7 +49,7 @@ fn failed_and_empty_transcripts_are_retryable_without_blocking_other_recordings(
         fn transcribe(&self, audio: &[u8], mime: &str) -> Result<String> {
             let call = self.0.replace(self.0.get() + 1);
             match call {
-                0 => bail!("Whisper unavailable"),
+                0 => bail!("Transcription unavailable"),
                 1 => Ok("  \n  ".into()),
                 _ => Speech.transcribe(audio, mime),
             }
