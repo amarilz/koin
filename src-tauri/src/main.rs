@@ -64,9 +64,7 @@ enum Request {
         from: Option<NaiveDate>,
         through: Option<NaiveDate>,
     },
-    Report {
-        date: NaiveDate,
-    },
+    Report,
     Import,
     Record,
     Stop,
@@ -207,7 +205,7 @@ impl Desktop {
                     through
                 })?));
             }
-            Request::Report { date } => return Ok(json!(store.monthly_report(date)?)),
+            Request::Report => return Ok(json!(store.monthly_report(Local::now().date_naive())?)),
             Request::Import => {
                 let paths = rfd::FileDialog::new()
                     .add_filter(

@@ -1,7 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-	ChevronUp,
-	ChevronDown,
 	Wallet,
 	ChartColumn,
 	Mic,
@@ -56,15 +54,15 @@ type Report = {
 	net: number[];
 	expenses: { category: string; months: number[]; average: number }[];
 };
-const tabs = ["Conti e movimenti", "Categorie", "Report", "Audio"];
+const tabs = ["Accounts & transactions", "Categories", "Report", "Audio"];
 const icons = [Wallet, Tags, ChartColumn, Mic];
 const kinds = {
-	EXPENSE: "Uscita",
-	INCOME: "Entrata",
-	TRANSFER: "Trasferimento",
+	EXPENSE: "Expense",
+	INCOME: "Income",
+	TRANSFER: "Transfer",
 };
 const money = (n: number) =>
-	(n / 100).toLocaleString("it-IT", {
+	(n / 100).toLocaleString("en-US", {
 		minimumFractionDigits: 2,
 		maximumFractionDigits: 2,
 	});
@@ -83,18 +81,22 @@ function Entries({ entries }: { entries: Entry[] }) {
 		<table>
 			<thead>
 				<tr>
-					<th>Data</th>
-					<th>Movimento</th>
-					<th>Conto</th>
-					<th>Importo</th>
+					<th>Date</th>
+					<th>Transaction</th>
+					<th>Account</th>
+					<th>Amount</th>
 				</tr>
 			</thead>
 			<tbody>
 				{entries.map((item) => (
 					<tr key={JSON.stringify([item.transaction_id, item.account])}>
-						<td>{item.date.split("-").reverse().join("/")}</td>
 						<td>
-							{item.category || "Trasferimento"}
+							{new Date(item.date).toLocaleDateString("en-US", {
+								timeZone: "UTC",
+							})}
+						</td>
+						<td>
+							{item.category || "Transfer"}
 							<small>{item.description}</small>
 						</td>
 						<td>{item.account}</td>
@@ -111,7 +113,7 @@ function Entries({ entries }: { entries: Entry[] }) {
 			</tbody>
 		</table>
 	) : (
-		<p>Nessun movimento.</p>
+		<p>No transactions.</p>
 	);
 }
 function Playback({ item }: { item: Recording }) {
@@ -187,17 +189,17 @@ function History({ data }: { data: Data }) {
 				}}
 				onReset={() => setFilters({})}
 			>
-				<select name="account" aria-label="Conto">
-					<option value="">Tutti i conti</option>
+				<select name="account" aria-label="Account">
+					<option value="">All accounts</option>
 					{data.accounts.map((a) => (
 						<option key={a.id} value={a.id}>
 							{a.name}
 						</option>
 					))}
 				</select>
-				<select name="category" aria-label="Categoria">
-					<option value="">Tutte le categorie</option>
-					<option value="0">Trasferimenti</option>
+				<select name="category" aria-label="Category">
+					<option value="">All categories</option>
+					<option value="0">Transfers</option>
 					{data.categories.map((c) => (
 						<option key={c.id} value={c.id}>
 							{c.name}
@@ -205,15 +207,15 @@ function History({ data }: { data: Data }) {
 					))}
 				</select>
 				<label>
-					Dal
+					From
 					<input name="from" type="date" />
 				</label>
 				<label>
-					Al
+					Through
 					<input name="through" type="date" />
 				</label>
 
-				<button type="reset">Azzera filtri</button>
+				<button type="reset">Reset filters</button>
 			</form>
 			{error ? (
 				<p role="alert">{error}</p>
@@ -224,29 +226,13 @@ function History({ data }: { data: Data }) {
 	);
 }
 
-function MonthlyReport({ today }: { today: string }) {
-	const [month, setMonth] = useState(
-		() => new Date(`${today.slice(0, 7)}-01T00:00:00Z`),
-	);
+function MonthlyReport() {
 	const [report, setReport] = useState<Report>();
 	const [error, setError] = useState("");
-	const label = month.toLocaleDateString("it-IT", {
-		month: "long",
-		year: "numeric",
-		timeZone: "UTC",
-	});
-	function changeMonth(step: number) {
-		setMonth(
-			(current) =>
-				new Date(
-					Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + step, 1),
-				),
-		);
-	}
 	useEffect(() => {
 		let active = true;
 		setError("");
-		call<Report>("report", { date: month.toISOString().slice(0, 10) })
+		call<Report>("report")
 			.then((value) => {
 				if (active) setReport(value);
 			})
@@ -256,50 +242,20 @@ function MonthlyReport({ today }: { today: string }) {
 		return () => {
 			active = false;
 		};
-	}, [month]);
+	}, []);
 	return (
 		<>
-			<fieldset
-				className="month"
-				aria-label="Mese del report"
-				onKeyDown={(event) => {
-					if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-						event.preventDefault();
-						changeMonth(event.key === "ArrowUp" ? 1 : -1);
-					}
-				}}
-			>
-				<span aria-live="polite">{label}</span>
-				<div>
-					<button
-						type="button"
-						aria-label="Mese successivo"
-						title="Mese successivo"
-						onClick={() => changeMonth(1)}
-					>
-						<ChevronUp />
-					</button>
-					<button
-						type="button"
-						aria-label="Mese precedente"
-						title="Mese precedente"
-						onClick={() => changeMonth(-1)}
-					>
-						<ChevronDown />
-					</button>
-				</div>
-			</fieldset>
 			{error && <p role="alert">{error}</p>}
 			{report && !error && (
 				<div className="scroll">
 					<table>
 						<thead>
 							<tr>
-								<th>Categoria</th>
+								<th>Category</th>
 								{report.months.map((m) => (
 									<th key={m}>{m.slice(0, 7)}</th>
 								))}
-								<th>Media</th>
+								<th>Average</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -313,7 +269,7 @@ function MonthlyReport({ today }: { today: string }) {
 								</tr>
 							))}
 							<tr>
-								<th>Netto</th>
+								<th>Net</th>
 								{report.net.map((n, i) => (
 									<td key={report.months[i]}>{money(n)}</td>
 								))}
@@ -347,7 +303,7 @@ function App() {
 			if (result) {
 				setData(result);
 				setMessage(result.notice);
-				setPanel(result.offerOllama ? "Avviare Ollama?" : "");
+				setPanel(result.offerOllama ? "Start Ollama?" : "");
 
 				setFilterRevision((value) => value + 1);
 
@@ -384,10 +340,10 @@ function App() {
 	const database = (
 		<div className="row">
 			<button type="button" onClick={() => run("open", { create: true })}>
-				Crea database
+				Create database
 			</button>
 			<button type="button" onClick={() => run("open", { create: false })}>
-				Apri database
+				Open database
 			</button>
 		</div>
 	);
@@ -395,8 +351,8 @@ function App() {
 		<div role="status">
 			{busy
 				? data
-					? "Operazione in corso…"
-					: "Apertura database e avvio di Whisper…"
+					? "Working…"
+					: "Opening database and starting Whisper…"
 				: message}
 		</div>
 	);
@@ -404,7 +360,7 @@ function App() {
 		return (
 			<main className="welcome">
 				<h1>Koin</h1>
-				<p>Scegli il database dei tuoi conti.</p>
+				<p>Choose a database for your accounts.</p>
 				<fieldset disabled={busy}>{database}</fieldset>
 				{status}
 			</main>
@@ -412,14 +368,14 @@ function App() {
 	const accounts = data.accounts.map((a) => (
 		<option key={a.id}>{a.name}</option>
 	));
-	const review = panel === "Revisione" ? record?.extraction : undefined;
-	const movement = panel === "Movimento" || panel === "Revisione";
+	const review = panel === "Review" ? record?.extraction : undefined;
+	const movement = panel === "Transaction" || panel === "Review";
 	function submit(e: FormEvent<HTMLFormElement>) {
 		const values = fields(e);
-		if (panel === "Revisione") {
+		if (panel === "Review") {
 			const amount = Number(values.amount.replace(",", "."));
 			if (!Number.isFinite(amount) || amount <= 0) {
-				setMessage("Inserisci un importo positivo.");
+				setMessage("Enter a positive amount.");
 				return;
 			}
 			void run("confirm", {
@@ -434,17 +390,20 @@ function App() {
 					description: values.description,
 				},
 			});
-		} else if (panel === "Saldo")
+		} else if (panel === "Balance")
 			void run("reconcile", { id: account?.id, ...values });
-		else if (panel === "Conto") void run("account", values);
-		else if (panel === "Categoria") void run("category", values);
+		else if (panel === "Account") void run("account", values);
+		else if (panel === "Category") void run("category", values);
 		else void run("movement", { to: "", category: "", ...values });
 	}
 	return (
 		<div className="layout">
 			<aside>
 				<h2>
-					<Wallet /> Koin <small>{version.trim()}</small>
+					<Wallet />
+					<span>
+						Koin <small>{version.trim()}</small>
+					</span>
 				</h2>
 				{tabs.map((name, i) => {
 					const Icon = icons[i];
@@ -480,13 +439,13 @@ function App() {
 					<h1>{tabs[page]}</h1>
 					{page < 2 && (
 						<div className="row">
-							{(page === 0 ? ["Conto", "Movimento"] : ["Categoria"]).map(
+							{(page === 0 ? ["Account", "Transaction"] : ["Category"]).map(
 								(name) => (
 									<button
 										key={name}
 										type="button"
 										disabled={busy}
-										className={name === "Conto" ? "" : "primary"}
+										className={name === "Account" ? "" : "primary"}
 										onClick={() => {
 											setKind("EXPENSE");
 											setRecord(undefined);
@@ -494,11 +453,11 @@ function App() {
 										}}
 									>
 										<Plus />
-										{name === "Categoria"
-											? "Nuova categoria"
-											: name === "Conto"
-												? "Nuovo conto"
-												: "Nuovo movimento"}
+										{name === "Category"
+											? "New category"
+											: name === "Account"
+												? "New account"
+												: "New transaction"}
 									</button>
 								),
 							)}
@@ -520,16 +479,18 @@ function App() {
 											type="button"
 											onClick={() => {
 												setAccount(a);
-												open("Saldo");
+												open("Balance");
 											}}
 										>
-											Riconcilia saldo
+											Reconcile balance
 										</button>
 									</article>
 								))}
 							</div>
-							{!accounts.length && <p>Crea il primo conto per iniziare.</p>}
-							<h2>Movimenti</h2>
+							{!accounts.length && (
+								<p>Create your first account to get started.</p>
+							)}
+							<h2>Transactions</h2>
 							<History key={filterRevision} data={data} />
 						</>
 					)}
@@ -537,7 +498,7 @@ function App() {
 						<div className="cards">
 							{["EXPENSE", "INCOME"].map((type) => (
 								<article key={type}>
-									<h2>{type === "EXPENSE" ? "Uscite" : "Entrate"}</h2>
+									<h2>{type === "EXPENSE" ? "Expenses" : "Income"}</h2>
 									{data.categories
 										.filter((c) => c.type === type)
 										.map((c) => (
@@ -547,7 +508,7 @@ function App() {
 							))}
 						</div>
 					)}
-					{page === 2 && <MonthlyReport today={data.today} />}
+					{page === 2 && <MonthlyReport />}
 					{page === 3 && (
 						<>
 							<div className="row">
@@ -557,22 +518,22 @@ function App() {
 									onClick={() => run(data.recording ? "stop" : "record")}
 								>
 									<Mic />
-									{data.recording ? "Ferma e salva" : "Registra"}
+									{data.recording ? "Stop and save" : "Record"}
 								</button>
 								{!data.recording && (
 									<>
 										<button type="button" onClick={() => run("import")}>
-											Importa audio
+											Import audio
 										</button>
 										<button type="button" onClick={() => run("process")}>
-											Trascrivi e analizza
+											Transcribe and analyze
 										</button>
 									</>
 								)}
 							</div>
 							<fieldset disabled={data.recording}>
 								<details>
-									<summary>Servizi locali</summary>
+									<summary>Local services</summary>
 									<div className="row">
 										{["Whisper", "Ollama"].map((name) => (
 											<button
@@ -580,11 +541,11 @@ function App() {
 												key={name}
 												onClick={() => run("service", { name })}
 											>
-												Avvia {name}
+												Start {name}
 											</button>
 										))}
 										<button type="button" onClick={() => loadLogs()}>
-											Log Ollama
+											Ollama logs
 										</button>
 									</div>
 									<pre>{logs?.join("\n")}</pre>
@@ -592,28 +553,28 @@ function App() {
 								{data.recordings.map((item) => (
 									<article key={item.id}>
 										<small>
-											{new Date(item.created_at_ms).toLocaleString("it-IT")}
+											{new Date(item.created_at_ms).toLocaleString("en-US")}
 										</small>
-										<p>{item.transcription || "In attesa di trascrizione"}</p>
+										<p>{item.transcription || "Awaiting transcription"}</p>
 										<div className="row">
 											<button
 												type="button"
 												onClick={() => {
 													setRecord(item);
 													setKind(item.extraction?.categoryType || "EXPENSE");
-													open("Revisione");
+													open("Review");
 												}}
 											>
-												Rivedi
+												Review
 											</button>
 											<button
 												type="button"
 												onClick={() => {
 													setRecord(item);
-													open("Elimina registrazione");
+													open("Delete recording");
 												}}
 											>
-												Elimina
+												Delete
 											</button>
 										</div>
 									</article>
@@ -628,11 +589,11 @@ function App() {
 							<header>
 								<h2>{panel}</h2>
 								<button type="button" onClick={() => setPanel("")}>
-									Chiudi
+									Close
 								</button>
 							</header>
 							{status}
-							{panel === "Avviare Ollama?" ? (
+							{panel === "Start Ollama?" ? (
 								<div className="row">
 									<button type="button" onClick={() => setPanel("")}>
 										No
@@ -642,7 +603,7 @@ function App() {
 										className="primary"
 										onClick={() => run("service", { name: "Ollama" })}
 									>
-										Sì, avvia Ollama
+										Yes, start Ollama
 									</button>
 								</div>
 							) : panel === "Database" ? (
@@ -650,41 +611,41 @@ function App() {
 									<p>{data.path}</p>
 									{database}
 								</>
-							) : panel === "Elimina registrazione" ? (
+							) : panel === "Delete recording" ? (
 								<button
 									type="button"
 									onClick={() => run("discard", { id: record?.id })}
 								>
-									Conferma eliminazione
+									Confirm deletion
 								</button>
 							) : (
 								<form onSubmit={submit}>
-									{panel === "Revisione" && record && (
+									{panel === "Review" && record && (
 										<>
 											<Playback item={record} />
 											<p>{record.transcription}</p>
 										</>
 									)}
-									{panel === "Saldo" && (
+									{panel === "Balance" && (
 										<p>
 											{account?.name} · {money(account?.balance ?? 0)}
 										</p>
 									)}
-									{(panel === "Conto" || panel === "Categoria") && (
+									{(panel === "Account" || panel === "Category") && (
 										<label>
-											Nome
+											Name
 											<input name="name" required />
 										</label>
 									)}
-									{panel === "Conto" && (
+									{panel === "Account" && (
 										<label>
-											Valuta
+											Currency
 											<input name="currency" defaultValue="EUR" required />
 										</label>
 									)}
-									{(movement || panel === "Categoria") && (
+									{(movement || panel === "Category") && (
 										<label>
-											Tipo
+											Type
 											<select
 												name="kind"
 												value={kind}
@@ -703,38 +664,38 @@ function App() {
 									{movement && (
 										<>
 											<label>
-												Conto
+												Account
 												<select
 													name="account"
 													required
 													defaultValue={review?.accountName || ""}
 												>
-													<option value="">Scegli</option>
+													<option value="">Select</option>
 													{accounts}
 												</select>
 											</label>
 											{kind === "TRANSFER" ? (
 												<label>
-													Destinazione
+													Destination
 													<select
 														name="to"
 														required
 														defaultValue={review?.accountTo || ""}
 													>
-														<option value="">Scegli</option>
+														<option value="">Select</option>
 														{accounts}
 													</select>
 												</label>
 											) : (
 												<label>
-													Categoria
+													Category
 													<select
 														key={kind}
 														name="category"
 														required
 														defaultValue={review?.categoryName || ""}
 													>
-														<option value="">Scegli</option>
+														<option value="">Select</option>
 														{data.categories
 															.filter((c) => c.type === kind)
 															.map((c) => (
@@ -744,7 +705,7 @@ function App() {
 												</label>
 											)}
 											<label>
-												Data
+												Date
 												<input
 													name="date"
 													type="date"
@@ -753,7 +714,7 @@ function App() {
 												/>
 											</label>
 											<label>
-												Descrizione
+												Description
 												<input
 													name="description"
 													defaultValue={review?.description ?? ""}
@@ -761,26 +722,26 @@ function App() {
 											</label>
 										</>
 									)}
-									{panel !== "Categoria" && (
+									{panel !== "Category" && (
 										<label>
 											{movement
-												? "Importo"
-												: panel === "Saldo"
-													? "Saldo effettivo"
-													: "Saldo iniziale"}
+												? "Amount"
+												: panel === "Balance"
+													? "Actual balance"
+													: "Opening balance"}
 											<input
 												name="amount"
 												inputMode="decimal"
 												required
 												defaultValue={
-													review?.amount ?? (panel === "Conto" ? "0" : "")
+													review?.amount ?? (panel === "Account" ? "0" : "")
 												}
 											/>
 										</label>
 									)}
 									<button type="submit" className="primary">
 										<ArrowLeftRight />
-										Salva
+										Save
 									</button>
 								</form>
 							)}
