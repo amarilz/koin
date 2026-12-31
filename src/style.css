@@ -213,7 +213,7 @@ aside h2 {
 	color: #f2f4f6;
 }
 aside h2 small {
-	align-self: baseline;
+	vertical-align: baseline;
 	font-weight: 400;
 }
 .active {

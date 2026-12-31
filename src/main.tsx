@@ -444,7 +444,8 @@ function App() {
 		<div className="layout">
 			<aside>
 				<h2>
-					<Wallet /> Koin <small>{version.trim()}</small>
+					<Wallet />
+					<span>Koin <small>{version.trim()}</small></span>
 				</h2>
 				{tabs.map((name, i) => {
 					const Icon = icons[i];
