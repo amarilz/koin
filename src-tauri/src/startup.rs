@@ -103,7 +103,7 @@ impl AudioProcesses {
         if whisper_url() == LOCAL_WHISPER_URL
             && let Err(error) = self.start("Whisper")
         {
-            notice = format!("Avvio di Whisper non riuscito: {error:#}");
+            notice = format!("Could not start Whisper: {error:#}");
         }
         let base = ollama_url();
         (notice, ollama_bind(&base).is_some() && !ollama_ready(&base))

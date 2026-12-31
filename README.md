@@ -1,6 +1,6 @@
 # Koin
 
-Koin is a personal finance desktop app for macOS and Linux built with Rust, Tauri, React and TypeScript. It stores accounts, transactions and voice recordings in a local SQLite database. The interface is in Italian.
+Koin is a personal finance desktop app for macOS and Linux built with Rust, Tauri, React and TypeScript. It stores accounts, transactions and voice recordings in a local SQLite database. The interface is in English. Whisper transcribes Italian speech.
 
 ## Install on macOS
 
@@ -29,15 +29,15 @@ Download the x86_64 DEB or AppImage from GitHub Releases. On Ubuntu 22.04 or lat
 
 ## Getting started
 
-Koin reopens the database saved by the terminal app. On first launch, select **Crea database** or **Apri database**. Use **Database** to switch files.
+Koin reopens the database saved by the terminal app. On first launch, select **Create database** or **Open database**. Use **Database** to switch files.
 
-Create an account in **Conti e movimenti** and add income and expense categories in **Categorie**. Use the same screen to record transactions, transfer money and filter history. **Riconcilia saldo** adjusts an account to its actual balance. **Report** shows expenses by category and monthly net amounts for the 12 months ending in the selected month.
+Create an account in **Accounts & transactions** and add income and expense categories in **Categories**. Use the same screen to record transactions, transfer money and filter history. **Reconcile balance** adjusts an account to its actual balance. **Report** shows expenses by category and monthly net amounts for the 12 months ending in the selected month.
 
 ## Voice notes
 
-In **Audio**, select **Registra** and then **Ferma e salva**, or use **Importa audio** to select files. Koin stores the audio in SQLite before processing. Supported formats include WAV, MP3, M4A, MP4, AAC, FLAC, OGG, OPUS and WEBM (up to 25 MiB per file).
+In **Audio**, select **Record** and then **Stop and save**, or use **Import audio** to select files. Koin stores the audio in SQLite before processing. Supported formats include WAV, MP3, M4A, MP4, AAC, FLAC, OGG, OPUS and WEBM (up to 25 MiB per file).
 
-After opening the first database, Koin starts local Whisper automatically and asks whether to start Ollama if the local service is unavailable. You can also start either service later under **Servizi locali**. Choose **Trascrivi e analizza** to process pending recordings or retry failed requests. Choose **Rivedi** to listen, check the transcript and edit the suggested transaction before saving.
+After opening the first database, Koin starts local Whisper automatically and asks whether to start Ollama if the local service is unavailable. You can also start either service later under **Local services**. Choose **Transcribe and analyze** to process pending recordings or retry failed requests. Choose **Review** to listen, check the transcript and edit the suggested transaction before saving.
 
 For local transcription, install Docker Compose, the `whisper-transcription-service:1.0.0` image and the Whisper model `large-v3-turbo.pt` in `~/.cache/whisper`. Set `WHISPER_MODELS_DIR` to change the model directory. Install Ollama with the configured model. Koin stops the services it started when you quit.
 
