@@ -44,13 +44,7 @@ if (releases.has(tag)) {
 		items.push(`- ${breaking ? "**Breaking change** " : ""}${message}`);
 		notes.set(type, items);
 	}
-	const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-	const install = readme
-		.split(/(?=^## )/m)
-		.find((section) => section.startsWith("## Install on macOS\n"));
-	if (!install)
-		throw new Error("Missing macOS installation instructions in README.md");
-	const body = [install.trim()];
+	const body = [];
 	for (const [type, title] of sections) {
 		if (notes.has(type))
 			body.push(`## ${title}\n\n${notes.get(type).join("\n")}`);
