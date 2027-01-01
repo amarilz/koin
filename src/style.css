@@ -271,16 +271,16 @@ aside button svg {
 	flex-shrink: 0;
 }
 
-aside .pending {
-	margin-left: auto;
-}
-
 .pending {
 	background: #ffd47a;
 	color: #352300;
 	padding: 4px 9px;
 	border-radius: 12px;
 	font-size: 13px;
+}
+
+aside .pending {
+	margin-left: auto;
 }
 
 button.pending:hover {

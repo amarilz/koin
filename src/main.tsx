@@ -411,6 +411,11 @@ function App() {
 						<button
 							type="button"
 							key={name}
+							aria-label={
+								i === 3 && data.recordings.length > 0
+									? `${name}, ${data.recordings.length} to review`
+									: undefined
+							}
 							disabled={busy || data.recording}
 							className={page === i ? "active" : ""}
 							onClick={() => {
@@ -422,7 +427,7 @@ function App() {
 							<Icon />
 							<span>{name}</span>
 							{i === 3 && data.recordings.length > 0 && (
-								<strong className="pending" aria-label={`${data.recordings.length} to review`}>
+								<strong className="pending">
 									{data.recordings.length}
 								</strong>
 							)}
