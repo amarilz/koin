@@ -420,7 +420,12 @@ function App() {
 							}}
 						>
 							<Icon />
-							{name}
+							<span>{name}</span>
+							{i === 3 && data.recordings.length > 0 && (
+								<strong className="pending" aria-label={`${data.recordings.length} to review`}>
+									{data.recordings.length}
+								</strong>
+							)}
 						</button>
 					);
 				})}
@@ -437,6 +442,11 @@ function App() {
 			<main>
 				<header>
 					<h1>{tabs[page]}</h1>
+					{page === 3 && (
+						<strong role="status" className={data.recordings.length ? "pending" : ""}>
+							{data.recordings.length ? `${data.recordings.length} to review` : "Nothing to review"}
+						</strong>
+					)}
 					{page < 2 && (
 						<div className="row">
 							{(page === 0 ? ["Account", "Transaction"] : ["Category"]).map(
@@ -553,6 +563,7 @@ function App() {
 										<div className="row">
 											<button
 												type="button"
+												className="pending"
 												onClick={() => {
 													setRecord(item);
 													setKind(item.extraction?.categoryType || "EXPENSE");
