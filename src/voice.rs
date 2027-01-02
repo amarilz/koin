@@ -93,6 +93,15 @@ impl Store {
         Ok(self.connection.last_insert_rowid())
     }
 
+    pub fn awaiting_transcription(&self) -> Result<Vec<(i64, i64)>> {
+        let mut query = self.connection.prepare(
+            "SELECT id, created_at FROM voice_recordings WHERE transcription IS NULL
+             ORDER BY created_at DESC, id DESC",
+        )?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn reviewable_recordings(&self) -> Result<Vec<Recording>> {
         let mut query = self.connection.prepare(&format!(
             "SELECT {REVIEW_FIELDS} FROM voice_recordings WHERE transcription IS NOT NULL

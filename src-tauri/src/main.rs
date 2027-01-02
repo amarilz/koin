@@ -279,6 +279,7 @@ impl Desktop {
             "categories": categories,
             "entries": store.recent_entries(30)?,
             "recordings": store.reviewable_recordings()?,
+            "awaitingTranscription": store.awaiting_transcription()?,
             "recording": self.recorder.is_some(),
             "notice": notice,
             "offerOllama": offer_ollama,

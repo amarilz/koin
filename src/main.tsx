@@ -44,6 +44,7 @@ type Data = {
 	categories: Category[];
 	entries: Entry[];
 	recordings: Recording[];
+	awaitingTranscription: [number, number][];
 	today: string;
 	notice: string;
 	offerOllama: boolean;
@@ -365,6 +366,7 @@ function App() {
 				{status}
 			</main>
 		);
+	const audioCount = data.awaitingTranscription.length + data.recordings.length;
 	const accounts = data.accounts.map((a) => (
 		<option key={a.id}>{a.name}</option>
 	));
@@ -412,8 +414,8 @@ function App() {
 							type="button"
 							key={name}
 							aria-label={
-								i === 3 && data.recordings.length > 0
-									? `${name}, ${data.recordings.length} to review`
+								i === 3 && audioCount > 0
+									? `${name}, ${audioCount} audio items`
 									: undefined
 							}
 							disabled={busy || data.recording}
@@ -426,9 +428,9 @@ function App() {
 						>
 							<Icon />
 							<span>{name}</span>
-							{i === 3 && data.recordings.length > 0 && (
+							{i === 3 && audioCount > 0 && (
 								<strong className="pending">
-									{data.recordings.length}
+									{audioCount}
 								</strong>
 							)}
 						</button>
@@ -448,8 +450,8 @@ function App() {
 				<header>
 					<h1>{tabs[page]}</h1>
 					{page === 3 && (
-						<strong role="status" className={data.recordings.length ? "pending" : ""}>
-							{data.recordings.length ? `${data.recordings.length} to review` : "Nothing to review"}
+						<strong role="status" className={audioCount ? "pending" : ""}>
+							{audioCount ? `${audioCount} audio items` : "No audio items"}
 						</strong>
 					)}
 					{page < 2 && (
@@ -559,12 +561,19 @@ function App() {
 									</div>
 									<pre>{logs?.join("\n")}</pre>
 								</details>
+								{data.awaitingTranscription.map(([id, created]) => (
+									<article key={id}>
+										<small>#{id} · {new Date(created).toLocaleString("en-US")}</small>
+										<p className="pending">Awaiting transcription and analysis</p>
+									</article>
+								))}
 								{data.recordings.map((item) => (
 									<article key={item.id}>
 										<small>
 											{new Date(item.created_at_ms).toLocaleString("en-US")}
 										</small>
-										<p>{item.transcription || "Awaiting transcription"}</p>
+										<p>{item.transcription}</p>
+										{!item.extraction && <p className="pending">Awaiting analysis</p>}
 										<div className="row">
 											<button
 												type="button"
